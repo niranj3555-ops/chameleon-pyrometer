@@ -9,7 +9,7 @@
   const LEVELS = {
     1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05, networkCount: 1, predatorCount: 1, predatorSpeed: 30, aggression: .45, checkpointCount: 1, beamSpeed: .32 },
     2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82, networkCount: 2, predatorCount: 2, predatorSpeed: 58, aggression: .72, checkpointCount: 2, beamSpeed: .65 },
-    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62, networkCount: 3, predatorCount: 3, predatorSpeed: 82, aggression: 1, checkpointCount: 3, beamSpeed: 1.25 },
+    3: { name: "The Predator's Inferno", duration: 30, maxOrbs: 15, spawnInterval: .62, networkCount: 3, predatorCount: 3, predatorSpeed: 82, aggression: 1, checkpointCount: 3, beamSpeed: 1.25 },
   };
   const MOVE_KEYS = {
     ArrowLeft: "left", KeyA: "left",
@@ -47,6 +47,12 @@
   const playerHealthFill = document.querySelector("#player-health-fill");
   const playerHealthTrack = document.querySelector(".player-health-track");
   const objectiveReadout = document.querySelector("#objective-readout");
+  const bossHud = document.querySelector("#boss-hud");
+  const bossHealthFill = document.querySelector("#boss-health-fill");
+  const bossHealthTrack = document.querySelector(".boss-health-track");
+  const bossWeakness = document.querySelector("#boss-weakness");
+  const canvasWrap = document.querySelector(".canvas-wrap");
+  const touchAttack = document.querySelector("#touch-attack");
   const interactionPrompt = document.querySelector("#interaction-prompt");
   const gameFeedback = document.querySelector("#game-feedback");
   const soundToggle = document.querySelector("#sound-toggle");
@@ -77,6 +83,8 @@
     },
     orbs: [],
     particles: [],
+    bolts: [],
+    attackCooldown: 0,
     scene: null,
     keys: new Set(),
     soundOn: false,
@@ -139,6 +147,7 @@
           if (!previousCrystal) return;
           Object.assign(crystal, previousCrystal);
         });
+        if (state.scene.boss && previousScene.boss) Object.assign(state.scene.boss, previousScene.boss);
       }
     }
 
@@ -172,6 +181,8 @@
     state.spawnClock = 0;
     state.orbs = [];
     state.particles = [];
+    state.bolts = [];
+    state.attackCooldown = 0;
     state.player.x = state.width * .06;
     state.player.y = groundSurface() - state.player.halfHeight;
     state.player.vx = 0;
@@ -203,6 +214,45 @@
         kiln.damageClock = 0;
         kiln.damageFlash = 0;
       });
+      state.scene.checkpoints.forEach((checkpoint) => { checkpoint.active = false; });
+      state.scene.predators.forEach((predator) => {
+        predator.x = predator.patrolOrigin;
+        predator.direction = predator.initialDirection;
+        predator.attackCooldown = .8;
+        predator.attackTime = 0;
+      });
+      state.scene.platforms.forEach((platform) => {
+        platform.x = platform.originX;
+        platform.deltaX = 0;
+      });
+      state.scene.beam.angle = 0;
+      state.scene.beam.angularVelocity = 0;
+      state.scene.beam.crystals.forEach((crystal) => {
+        crystal.offset = crystal.initialOffset;
+        crystal.velocity = 0;
+        crystal.lost = false;
+        crystal.fallingVY = 0;
+      });
+      if (state.scene.boss) {
+        Object.assign(state.scene.boss, {
+          x: state.scene.boss.baseX,
+          y: state.scene.boss.baseY,
+          targetX: state.scene.boss.baseX,
+          targetY: state.scene.boss.baseY,
+          startX: state.scene.boss.baseX,
+          startY: state.scene.boss.baseY,
+          health: 100,
+          weakness: 0,
+          mode: "stalk",
+          timer: 2.8,
+          cooldown: 0,
+          hitFlash: 0,
+          collisionHit: false,
+          defeated: false,
+          victoryTime: 0,
+          disruptionCount: 0,
+        });
+      }
     }
     interactionPrompt.hidden = true;
     gameFeedback.hidden = true;
@@ -211,6 +261,9 @@
     setPigment(0);
     buildKilnHud();
     updateHud();
+    bossHud.hidden = !state.scene || !state.scene.boss;
+    touchAttack.hidden = !state.scene || !state.scene.boss;
+    canvasWrap.dataset.boss = state.scene && state.scene.boss ? "active" : "";
     for (let i = 0; i < 7; i += 1) spawnOrb();
   }
 
@@ -242,7 +295,10 @@
     loadingScreen.hidden = true;
     gameMessage.hidden = true;
     state.lastFrame = performance.now();
-    showFeedback(`FIELD GUIDE: ATTUNE THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, BALANCE THE BEAM, EVADE GLOWING EYES, THEN REACH THE EXIT.`, "info", 5600);
+    const tutorial = state.scene.boss
+      ? "FINAL TRIAL: ATTUNE ALL NETWORKS, TUNE THREE KILNS, MATCH THE BOSS WEAKNESS AND FIRE WITH J, THEN REACH THE EXIT."
+      : `FIELD GUIDE: ATTUNE THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, BALANCE THE BEAM, EVADE GLOWING EYES, THEN REACH THE EXIT.`;
+    showFeedback(tutorial, "info", 5600);
   }
 
   function endRound(success, reason) {
@@ -279,7 +335,8 @@
     if (!state.scene) return false;
     return state.scene.networks.every((network) => network.activated)
       && state.scene.kilns.every((kiln) => kiln.health > 0 && kiln.status === "safe")
-      && state.scene.beam.crystals.every((crystal) => !crystal.lost);
+      && state.scene.beam.crystals.every((crystal) => !crystal.lost)
+      && (!state.scene.boss || state.scene.boss.defeated);
   }
 
   function damagePlayer(amount, reason) {
@@ -319,7 +376,15 @@
     if (state.scene) {
       const activeCheckpoints = state.scene.checkpoints.filter((checkpoint) => checkpoint.active).length;
       const balancedCrystals = state.scene.beam.crystals.filter((crystal) => !crystal.lost).length;
-      objectiveReadout.textContent = `BAL ${balancedCrystals}/3 · CP ${activeCheckpoints}/${state.scene.checkpoints.length} · EXIT ${canExitLevel() ? "OPEN" : "SEALED"}`;
+      const bossStatus = state.scene.boss ? ` · BOSS ${state.scene.boss.defeated ? "DOWN" : "UP"}` : "";
+      objectiveReadout.textContent = `BAL ${balancedCrystals}/3 · CP ${activeCheckpoints}/${state.scene.checkpoints.length}${bossStatus} · EXIT ${canExitLevel() ? "OPEN" : "SEALED"}`;
+    }
+    if (state.scene && state.scene.boss) {
+      const boss = state.scene.boss;
+      bossHealthFill.style.width = `${Math.max(0, boss.health)}%`;
+      bossHealthTrack.setAttribute("aria-valuenow", String(Math.round(boss.health)));
+      bossWeakness.textContent = boss.defeated ? "DEFEATED" : PALETTE[boss.weakness].name;
+      bossWeakness.style.color = boss.defeated ? "#7dff9f" : PALETTE[boss.weakness].hex;
     }
     updateKilnHud();
   }
@@ -468,6 +533,27 @@
     setPigment(nextIndex);
     createBurst(state.player.x, state.player.y, state.pigment, 7);
     playTone(360 + state.pigment * 100, .06);
+  }
+
+  function firePigmentBolt() {
+    const boss = state.scene && state.scene.boss;
+    if (state.mode !== "playing" || !boss || boss.defeated || state.attackCooldown > 0) return;
+    const targetX = boss.x * state.width;
+    const targetY = boss.y * state.height;
+    const dx = targetX - state.player.x;
+    const dy = targetY - state.player.y;
+    const distance = Math.max(1, Math.hypot(dx, dy));
+    const speed = 520;
+    state.bolts.push({
+      x: state.player.x,
+      y: state.player.y,
+      vx: dx / distance * speed,
+      vy: dy / distance * speed,
+      hue: state.pigment,
+      life: 2.2,
+    });
+    state.attackCooldown = .42;
+    playTone(520 + state.pigment * 90, .07);
   }
 
   function groundSurface() {
@@ -762,6 +848,108 @@
     }
   }
 
+  function updateBoss(delta) {
+    const boss = state.scene.boss;
+    if (!boss) return;
+    boss.hitFlash = Math.max(0, boss.hitFlash - delta);
+    if (boss.defeated) {
+      boss.victoryTime += delta;
+      return;
+    }
+
+    boss.weakness = Math.floor(state.elapsed / 3.2) % PALETTE.length;
+    boss.timer -= delta;
+    if (boss.mode === "stalk") {
+      boss.x = boss.baseX + Math.sin(state.elapsed * .7) * .075;
+      boss.y = boss.baseY + Math.sin(state.elapsed * 1.4) * .025;
+      if (boss.timer <= 0) {
+        boss.mode = "telegraph";
+        boss.timer = .72;
+        boss.targetX = Math.max(.06, Math.min(.94, state.player.x / state.width));
+        boss.targetY = state.player.y / state.height;
+        boss.collisionHit = false;
+        showFeedback("THE DEVOURER IS DIVING — EVADE!", "warning", 1000);
+      }
+    } else if (boss.mode === "telegraph") {
+      boss.x = boss.baseX + Math.sin(state.elapsed * 2.5) * .12;
+      boss.y = boss.baseY + Math.sin(state.elapsed * 8) * .018;
+      if (boss.timer <= 0) {
+        boss.mode = "charge";
+        boss.timer = .48;
+        boss.startX = boss.x;
+        boss.startY = boss.y;
+        boss.targetX = Math.max(.06, Math.min(.94, state.player.x / state.width));
+        boss.targetY = state.player.y / state.height;
+      }
+    } else if (boss.mode === "charge") {
+      const progress = 1 - Math.max(0, boss.timer) / .48;
+      boss.x = boss.startX + (boss.targetX - boss.startX) * progress;
+      boss.y = boss.startY + (boss.targetY - boss.startY) * progress;
+      const touching = Math.abs(state.player.x - boss.x * state.width) < boss.radius + state.player.halfWidth
+        && Math.abs(state.player.y - boss.y * state.height) < boss.radius + state.player.halfHeight;
+      if (touching && !boss.collisionHit) {
+        boss.collisionHit = true;
+        damagePlayer(28, "The Chromatic Devourer struck you");
+        const activeNetworks = state.scene.networks.filter((network) => network.activated);
+        if (activeNetworks.length) {
+          const disrupted = activeNetworks[boss.disruptionCount % activeNetworks.length];
+          disrupted.activated = false;
+          disrupted.activatedAt = 0;
+          boss.disruptionCount += 1;
+          showFeedback(`${PALETTE[disrupted.hue].name} NETWORK DISRUPTED — REATTUNE IT`, "warning", 1800);
+        }
+      }
+      if (boss.timer <= 0) {
+        boss.mode = "recover";
+        boss.timer = .58;
+      }
+    } else if (boss.mode === "recover") {
+      const progress = 1 - Math.max(0, boss.timer) / .58;
+      boss.x = boss.targetX + (boss.baseX - boss.targetX) * progress;
+      boss.y = boss.targetY + (boss.baseY - boss.targetY) * progress;
+      if (boss.timer <= 0) {
+        boss.mode = "stalk";
+        boss.timer = 3.9;
+      }
+    }
+  }
+
+  function updatePigmentBolts(delta) {
+    const boss = state.scene.boss;
+    state.bolts.forEach((bolt) => {
+      bolt.x += bolt.vx * delta;
+      bolt.y += bolt.vy * delta;
+      bolt.life -= delta;
+    });
+    for (let index = state.bolts.length - 1; index >= 0; index -= 1) {
+      const bolt = state.bolts[index];
+      if (boss && !boss.defeated && Math.hypot(bolt.x - boss.x * state.width, bolt.y - boss.y * state.height) < boss.radius) {
+        if (bolt.hue === boss.weakness) {
+          boss.health = Math.max(0, boss.health - 20);
+          boss.hitFlash = .35;
+          state.score += 12;
+          createBurst(bolt.x, bolt.y, bolt.hue, 11);
+          showFeedback("WEAK COLOR — THE DEVOURER IS HURT", "success", 900);
+          playTone(740, .12);
+          if (boss.health <= 0) {
+            boss.defeated = true;
+            boss.mode = "defeated";
+            boss.victoryTime = 0;
+            state.score += 100;
+            createBurst(boss.x * state.width, boss.y * state.height, bolt.hue, 36);
+            showFeedback("THE CHROMATIC DEVOURER FALLS — REACH THE EXIT!", "success", 3000);
+            playTone(880, .35);
+          }
+        } else {
+          showFeedback(`${PALETTE[boss.weakness].name} REQUIRED TO HURT THE DEVOURER`, "warning", 900);
+        }
+        state.bolts.splice(index, 1);
+      } else if (bolt.life <= 0 || bolt.x < 0 || bolt.x > state.width || bolt.y < 0 || bolt.y > state.height) {
+        state.bolts.splice(index, 1);
+      }
+    }
+  }
+
   function updateCheckpoints() {
     const player = state.player;
     if (!player.grounded) return;
@@ -789,6 +977,7 @@
     const level = LEVELS[state.level];
     state.elapsed += delta;
     state.remaining = Math.max(0, level.duration - state.elapsed);
+    state.attackCooldown = Math.max(0, state.attackCooldown - delta);
     updateMovingPlatforms();
     updateBeam(delta);
     if (state.mode !== "playing") return;
@@ -807,6 +996,10 @@
     if (state.mode !== "playing") return;
     const kilnFailure = updateKilns(delta);
     updatePredators(delta);
+    if (state.mode !== "playing") return;
+    updateBoss(delta);
+    if (state.mode !== "playing") return;
+    updatePigmentBolts(delta);
     state.player.damageFlash = Math.max(0, state.player.damageFlash - delta);
     updateInteractionPrompt();
     for (let i = state.orbs.length - 1; i >= 0; i -= 1) {
@@ -934,6 +1127,7 @@
         x: predatorSpawns[i],
         y: groundSurface() - 13,
         direction: i % 2 ? -1 : 1,
+        initialDirection: i % 2 ? -1 : 1,
         speed: level.predatorSpeed * (.88 + seededRandom() * .24),
         patrolOrigin: predatorSpawns[i],
         phase: seededRandom() * Math.PI * 2,
@@ -972,6 +1166,27 @@
         respawnAt: 0,
       })),
     };
+    const boss = state.level === 3 ? {
+      x: .5,
+      y: .25,
+      baseX: .5,
+      baseY: .25,
+      targetX: .5,
+      targetY: .25,
+      startX: .5,
+      startY: .25,
+      radius: 34,
+      health: 100,
+      weakness: 0,
+      mode: "stalk",
+      timer: 2.8,
+      cooldown: 0,
+      hitFlash: 0,
+      collisionHit: false,
+      defeated: false,
+      victoryTime: 0,
+      disruptionCount: 0,
+    } : null;
 
     for (let i = 0; i < 20; i += 1) {
       const left = i % 2 === 0;
@@ -1036,6 +1251,7 @@
       predators,
       checkpoints,
       beam,
+      boss,
       pit: { left: .4, right: .6 },
       exitGate: { x: .95, y: .89 },
       motes,
@@ -1882,6 +2098,95 @@
     ctx.restore();
   }
 
+  function drawDevourer(time) {
+    const boss = state.scene && state.scene.boss;
+    if (!boss) return;
+    const x = boss.x * state.width;
+    const y = boss.y * state.height;
+    const pulse = .75 + (Math.sin(time * 5) + 1) * .17;
+    const telegraph = boss.mode === "telegraph";
+    const alpha = boss.defeated ? Math.max(0, 1 - boss.victoryTime / 1.8) : .88;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = boss.hitFlash > 0 ? "#fff0f5" : "#090711";
+    ctx.shadowColor = telegraph ? "#ff285d" : "#9b1c67";
+    ctx.shadowBlur = telegraph ? 35 + pulse * 18 : 20 + pulse * 12;
+    ctx.beginPath();
+    ctx.moveTo(-25, -5);
+    ctx.bezierCurveTo(-75, -48, -104, -15, -85, 23);
+    ctx.lineTo(-45, 17);
+    ctx.quadraticCurveTo(-35, 44, 0, 35);
+    ctx.quadraticCurveTo(35, 44, 45, 17);
+    ctx.lineTo(85, 23);
+    ctx.bezierCurveTo(104, -15, 75, -48, 25, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = boss.hitFlash > 0 ? "#ffffff" : "#170c20";
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 38, 31, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const eyeColor = telegraph ? "#fff2a1" : PALETTE[boss.weakness].hex;
+    ctx.fillStyle = eyeColor;
+    ctx.shadowColor = eyeColor;
+    ctx.shadowBlur = 18 + pulse * 17;
+    ctx.beginPath();
+    ctx.ellipse(-13, -5, 5 + pulse, 3.2 + pulse * .3, -.15, 0, Math.PI * 2);
+    ctx.ellipse(13, -5, 5 + pulse, 3.2 + pulse * .3, .15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ff3975";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 16);
+    ctx.quadraticCurveTo(0, 23 + Math.sin(time * 9) * 2, 12, 16);
+    ctx.stroke();
+    ctx.restore();
+
+    if (boss.defeated && boss.victoryTime < 2.4) {
+      ctx.save();
+      const progress = boss.victoryTime / 2.4;
+      ctx.globalAlpha = 1 - progress;
+      ctx.strokeStyle = "#fff2a1";
+      ctx.shadowColor = "#ff69a9";
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 22 + progress * 92, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 12; i += 1) {
+        const angle = time * 1.4 + i * Math.PI / 6;
+        const radius = 18 + progress * 82;
+        ctx.fillStyle = PALETTE[i % PALETTE.length].hex;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPigmentBolts() {
+    for (const bolt of state.bolts) {
+      const pigment = PALETTE[bolt.hue];
+      ctx.save();
+      ctx.strokeStyle = `rgba(${pigment.rgb}, .72)`;
+      ctx.fillStyle = pigment.hex;
+      ctx.shadowColor = pigment.hex;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bolt.x - bolt.vx * .035, bolt.y - bolt.vy * .035);
+      ctx.lineTo(bolt.x, bolt.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(bolt.x, bolt.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawAmbientParticles(time) {
     if (!state.scene) return;
     ctx.save();
@@ -2047,11 +2352,23 @@
 
   function draw(time) {
     if (!state.width || !state.height) return;
+    ctx.save();
+    const boss = state.scene && state.scene.boss;
+    if (boss && boss.mode === "charge" && !boss.defeated) {
+      ctx.translate(Math.sin(time * 82) * 4, Math.cos(time * 64) * 3);
+    }
     drawBackground(time);
+    if (boss) {
+      ctx.fillStyle = "rgba(10, 4, 17, .35)";
+      ctx.fillRect(0, 0, state.width, state.height);
+    }
     drawJungle(time);
+    drawDevourer(time);
+    drawPigmentBolts();
     for (const orb of state.orbs) drawOrb(orb, time);
     drawParticles();
     drawPlayer(time);
+    ctx.restore();
   }
 
   function frame(timestamp) {
@@ -2112,6 +2429,8 @@
         shiftPigment(state.pigment + 1);
       } else if (event.code === "KeyF") {
         activateNearbyFeature();
+      } else if (event.code === "KeyJ" || event.code === "KeyX") {
+        firePigmentBolt();
       } else if (event.code === "Digit1") {
         shiftPigment(0);
       } else if (event.code === "Digit2") {
@@ -2158,6 +2477,7 @@
     document.querySelector("#next-level-button").addEventListener("click", () => startRound(Math.min(3, state.level + 1)));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
     document.querySelector("#touch-attune").addEventListener("click", activateNearbyFeature);
+    touchAttack.addEventListener("click", firePigmentBolt);
     for (const [id, control] of [["touch-heat", "heat"], ["touch-cool", "cool"]]) {
       const button = document.querySelector(`#${id}`);
       const release = () => state.keys.delete(control);

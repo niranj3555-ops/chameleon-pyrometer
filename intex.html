@@ -64,7 +64,7 @@
               <span class="level-number">02</span><span class="level-name">Mossy Hollow</span><span class="level-detail">45 SEC <i>·</i> TWO LANES</span><span class="level-play">LOCKED</span>
             </button>
             <button class="level-card" type="button" data-level="3" disabled>
-              <span class="level-number">03</span><span class="level-name">Moonflower Wilds</span><span class="level-detail">30 SEC <i>·</i> THREE KILNS</span><span class="level-play">LOCKED</span>
+              <span class="level-number">03</span><span class="level-name">The Predator’s Inferno</span><span class="level-detail">30 SEC <i>·</i> DEVOURER BOSS</span><span class="level-play">LOCKED</span>
             </button>
           </div>
           <button class="menu-button menu-button-primary level-launch" type="button" data-action="launch-selected">
@@ -82,7 +82,7 @@
             <div class="guide-row"><span class="guide-icon">↟</span><span><b>Hop and balance</b><small>Jump with Space; cross the tilting beam carefully and don't fall into the gap.</small></span><kbd>SPACE</kbd></div>
             <div class="guide-row"><span class="guide-icon">♨</span><span><b>Tune kilns and evade</b><small>Hold W/S beside a kiln to keep 45–68°C. Camouflaged predators chase when close.</small></span><kbd>W / S</kbd></div>
             <div class="guide-row"><span class="guide-icon guide-colors">●</span><span><b>Shift your pigment</b><small>Match your color to the glowing orbs before you collect them.</small></span><kbd>E / 1–3</kbd></div>
-            <div class="guide-row"><span class="guide-icon">✧</span><span><b>Wake the networks</b><small>Match the network's color and press F; reach the glowing exit to finish.</small></span><kbd>F</kbd></div>
+            <div class="guide-row"><span class="guide-icon">✧</span><span><b>Wake the networks</b><small>Match the network's color and press F. In the final level, match the boss weakness and fire.</small></span><kbd>F / J</kbd></div>
             <div class="guide-row"><span class="guide-icon">✳</span><span><b>Score and checkpoint</b><small>Matching orbs build streak bonuses; beacons heal and become your respawn point.</small></span><kbd>+PTS / SAVE</kbd></div>
           </div>
           <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
@@ -161,7 +161,7 @@
           </div>
 
           <div class="canvas-wrap">
-            <canvas id="game-canvas" aria-label="Chromatic jungle game. Move with A and D, jump with Space, regulate nearby kilns with W and S, shift pigment with E or number keys, and attune circuits with F.">
+            <canvas id="game-canvas" aria-label="Chromatic jungle game. Move with A and D, jump with Space, regulate nearby kilns with W and S, shift pigment with E or number keys, attune circuits with F, and fire at the final boss with J.">
               Your browser does not support HTML canvas.
             </canvas>
             <div class="canvas-overlay" id="loading-screen">
@@ -192,6 +192,10 @@
             <div class="interaction-prompt" id="interaction-prompt" hidden></div>
             <div class="game-feedback" id="game-feedback" role="status" aria-live="polite" hidden></div>
             <div class="kiln-hud" id="kiln-hud" aria-label="Kiln temperatures and crystal core health"></div>
+            <div class="boss-hud" id="boss-hud" hidden>
+              <div class="boss-heading"><span id="boss-name">THE CHROMATIC DEVOURER</span><b id="boss-weakness">RED</b></div>
+              <div class="boss-health-track" role="meter" aria-label="Chromatic Devourer health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span id="boss-health-fill"></span></div>
+            </div>
           </div>
 
           <div class="game-footer">
@@ -221,6 +225,7 @@
             <button class="touch-attune" id="touch-attune" type="button">ATTUNE <span>✧</span></button>
             <button class="touch-heat" id="touch-heat" type="button" aria-label="Hold to heat the nearby kiln">HEAT <span>W</span></button>
             <button class="touch-cool" id="touch-cool" type="button" aria-label="Hold to cool the nearby kiln">COOL <span>S</span></button>
+            <button class="touch-attack" id="touch-attack" type="button" aria-label="Fire a pigment bolt at the Chromatic Devourer" hidden>FIRE <span>J</span></button>
           </div>
         </div>
       </section>

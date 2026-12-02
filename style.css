@@ -340,6 +340,26 @@ h1 span { color: #89958d; font-weight: 350; }
 
 @keyframes heat-warning { to { filter: brightness(1.7); } }
 
+.boss-hud {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 9px;
+  width: min(72%, 330px);
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 100, 124, .42);
+  border-radius: 4px;
+  background: rgba(15, 8, 18, .86);
+  box-shadow: 0 0 22px rgba(255, 40, 100, .2);
+  transform: translateX(-50%);
+}
+
+.boss-heading { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #ffd2e0; font: 7px "Consolas", monospace; letter-spacing: .13em; }
+.boss-heading b { color: #ff9aa9; font-weight: 500; }
+.boss-health-track { height: 6px; overflow: hidden; border-radius: 5px; background: rgba(240, 216, 226, .15); }
+.boss-health-track span { width: 100%; height: 100%; display: block; background: linear-gradient(90deg, #6d173e, #ff3c78, #ffd36d); box-shadow: 0 0 12px #ff3c78; transition: width .18s ease; }
+.canvas-wrap[data-boss="active"] .interaction-prompt { bottom: 58px; }
+
 .game-footer {
   min-height: 43px;
   padding: 0 25px;
@@ -412,14 +432,15 @@ h1 span { color: #89958d; font-weight: 350; }
   .dpad button[data-direction="left"] { grid-column: 1; grid-row: 2; }
   .dpad button[data-direction="right"] { grid-column: 3; grid-row: 2; }
   .touch-actions { display: grid; gap: 6px; }
-  .touch-shift, .touch-attune, .touch-heat, .touch-cool { min-width: 112px; height: 38px; color: var(--pigment-green); font-family: Consolas, monospace; font-size: 9px; letter-spacing: .12em; }
+  .touch-shift, .touch-attune, .touch-heat, .touch-cool, .touch-attack { min-width: 112px; height: 38px; color: var(--pigment-green); font-family: Consolas, monospace; font-size: 9px; letter-spacing: .12em; }
   .touch-attune { border: 1px solid rgba(224,238,226,.16); border-radius: 5px; background: #1a2320; color: #d6e0d7; touch-action: manipulation; }
   .touch-heat, .touch-cool { border: 1px solid rgba(224,238,226,.16); border-radius: 5px; background: #1a2320; touch-action: none; }
+  .touch-attack { border: 1px solid rgba(255, 100, 124, .46); border-radius: 5px; background: #241a21; color: #ff9aa9; touch-action: manipulation; }
   .touch-heat { color: #ffb078; }
   .touch-cool { color: var(--pigment-blue); }
   .touch-shift span { padding-left: 10px; font-size: 15px; }
   .touch-attune span { padding-left: 7px; color: var(--pigment-green); }
-  .touch-heat span, .touch-cool span { padding-left: 7px; color: #eaf3e4; }
+  .touch-heat span, .touch-cool span, .touch-attack span { padding-left: 7px; color: #eaf3e4; }
   .page-footer { min-height: 46px; font-size: 7px; }
   .kiln-hud { gap: 4px; }
   .kiln-card { padding: 5px 5px; }
