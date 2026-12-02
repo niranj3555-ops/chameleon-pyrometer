@@ -73,7 +73,7 @@
       x: 0, y: 0, radius: 15, halfWidth: 13, halfHeight: 14,
       speed: 235, vx: 0, vy: 0, facing: 1, grounded: true,
       animationState: "idle", animationTime: 0, jumpQueued: false,
-      onBeam: false, invulnerableUntil: 0, damageFlash: 0, fell: false,
+      onBeam: false, standingPlatform: null, invulnerableUntil: 0, damageFlash: 0, fell: false,
     },
     orbs: [],
     particles: [],
@@ -181,6 +181,7 @@
     state.player.animationTime = 0;
     state.player.jumpQueued = false;
     state.player.onBeam = false;
+    state.player.standingPlatform = null;
     state.player.invulnerableUntil = 0;
     state.player.damageFlash = 0;
     state.player.fell = false;
@@ -299,6 +300,7 @@
     state.player.vy = 0;
     state.player.grounded = true;
     state.player.onBeam = false;
+    state.player.standingPlatform = null;
     state.player.fell = false;
     state.player.invulnerableUntil = state.elapsed + 1.2;
   }
@@ -567,7 +569,12 @@
   function movePlayer(delta) {
     const player = state.player;
     const wasOnBeam = player.onBeam;
+    const previousStandingPlatform = player.standingPlatform;
+    if (previousStandingPlatform && player.grounded) {
+      player.x += previousStandingPlatform.deltaX * state.width;
+    }
     player.onBeam = false;
+    player.standingPlatform = null;
     const horizontal = Number(state.keys.has("right")) - Number(state.keys.has("left"));
     const targetSpeed = horizontal * player.speed;
     const response = 1 - Math.exp(-delta * (horizontal ? 13 : 18));
@@ -600,14 +607,18 @@
     const nextBottom = nextY + player.halfHeight;
     let landingTop = Infinity;
     let landingOnBeam = false;
+    let landingPlatform = null;
 
     if (player.vy >= 0 && state.scene) {
       for (const platform of state.scene.platforms) {
         const bounds = platformBounds(platform);
         const overlaps = player.x + player.halfWidth > bounds.left
           && player.x - player.halfWidth < bounds.right;
-        if (overlaps && previousBottom <= bounds.top + 1 && nextBottom >= bounds.top && bounds.top < landingTop) {
+        const ridingPlatform = platform === previousStandingPlatform;
+        const crossedPlatform = previousBottom <= bounds.top + 1 && nextBottom >= bounds.top;
+        if (overlaps && (ridingPlatform || crossedPlatform) && bounds.top < landingTop) {
           landingTop = bounds.top;
+          landingPlatform = platform;
         }
       }
       if (beamContainsX(player.x)) {
@@ -617,6 +628,7 @@
           if (beamTop < landingTop) {
             landingTop = beamTop;
             landingOnBeam = true;
+            landingPlatform = null;
           }
         }
       }
@@ -629,6 +641,7 @@
       player.vy = 0;
       player.grounded = true;
       player.onBeam = landingOnBeam;
+      player.standingPlatform = landingPlatform;
     } else if (nextBottom >= groundSurface() && !isOverPit(player.x)) {
       player.y = groundSurface() - player.halfHeight;
       player.vy = 0;
@@ -702,6 +715,16 @@
     beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * delta));
   }
 
+  function updateMovingPlatforms() {
+    for (const platform of state.scene.platforms) {
+      const previousX = platform.x;
+      if (platform.moving) {
+        platform.x = platform.originX + Math.sin(state.elapsed * platform.speed + platform.phase) * platform.moveRange;
+      }
+      platform.deltaX = platform.x - previousX;
+    }
+  }
+
   function updatePredators(delta) {
     for (const predator of state.scene.predators) {
       const worldX = predator.x * state.width;
@@ -766,6 +789,7 @@
     const level = LEVELS[state.level];
     state.elapsed += delta;
     state.remaining = Math.max(0, level.duration - state.elapsed);
+    updateMovingPlatforms();
     updateBeam(delta);
     if (state.mode !== "playing") return;
     state.spawnClock += delta;
@@ -933,7 +957,7 @@
       angle: 0,
       angularVelocity: 0,
       speed: level.beamSpeed,
-      maxAngle: .24 + level.beamSpeed * .22,
+      maxAngle: .12 + level.beamSpeed * .14,
       phase: seededRandom() * Math.PI * 2,
       crystals: [-.58, 0, .58].map((offset, index) => ({
         index,
@@ -971,14 +995,23 @@
       });
     }
 
+    const lanes = level.networkCount === 1 ? [.2, .8] : level.networkCount === 2 ? [.29, .71] : [.18, .5, .82];
     for (let i = 0; i < 7; i += 1) {
-      const left = i % 2 === 0;
+      const lane = lanes[i % lanes.length];
+      const originX = lane + range(-.045, .045);
+      const moving = state.level >= 2 && (state.level === 2 ? i % 2 === 0 : i % 3 !== 0);
       platforms.push({
-        x: left ? range(.08, .27) : range(.72, .87),
+        x: originX,
         y: range(.72, .84),
         width: range(42, Math.max(43, state.width * .15)),
         depth: range(.4, .82),
         hue: Math.floor(range(0, 3)),
+        moving,
+        originX,
+        moveRange: moving ? .025 + state.level * .004 : 0,
+        speed: moving ? .65 + state.level * .32 : 0,
+        phase: range(0, Math.PI * 2),
+        deltaX: 0,
       });
     }
 

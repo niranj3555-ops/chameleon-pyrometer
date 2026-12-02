@@ -285,7 +285,7 @@ h1 span { color: #89958d; font-weight: 350; }
 .interaction-prompt { bottom: 14px; }
 .interaction-prompt[hidden], .game-feedback[hidden] { display: none; }
 .interaction-prompt kbd { padding: 2px 4px; border: 1px solid rgba(226, 242, 219, .27); border-radius: 2px; color: var(--pigment-green); font: inherit; }
-.game-feedback { top: 14px; border-color: rgba(125, 255, 159, .4); color: var(--pigment-green); }
+.game-feedback { top: 14px; max-width: min(94%, 520px); border-color: rgba(125, 255, 159, .4); color: var(--pigment-green); white-space: normal; line-height: 1.6; }
 .game-feedback[data-kind="warning"] { border-color: rgba(255, 100, 124, .62); color: #ff9aa9; box-shadow: 0 0 24px rgba(255, 75, 110, .17); animation: warning-pop .24s ease-out; }
 .game-feedback[data-kind="success"] { animation: activation-pop .45s ease-out; }
 
