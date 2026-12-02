@@ -10,17 +10,119 @@
     <script src="script.js" defer></script>
   </head>
   <body>
-    <main class="app-shell">
+    <main class="menu-screen" id="main-menu" aria-label="Pigment main menu">
+      <div class="jungle-backdrop" aria-hidden="true">
+        <div class="jungle-moon"></div>
+        <div class="jungle-canopy canopy-back"></div>
+        <div class="jungle-canopy canopy-front"></div>
+        <div class="jungle-vine vine-one"></div>
+        <div class="jungle-vine vine-two"></div>
+        <div class="jungle-leaf leaf-one"></div>
+        <div class="jungle-leaf leaf-two"></div>
+        <div class="jungle-leaf leaf-three"></div>
+        <div class="jungle-leaf leaf-four"></div>
+        <div class="jungle-firefly firefly-one"></div>
+        <div class="jungle-firefly firefly-two"></div>
+        <div class="jungle-firefly firefly-three"></div>
+        <div class="jungle-firefly firefly-four"></div>
+      </div>
+      <header class="menu-topbar">
+        <a class="wordmark menu-wordmark" href="#" aria-label="Pigment home">
+          <span class="wordmark-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>pigment<span class="wordmark-period">.</span></span>
+        </a>
+        <span class="menu-edition"><span class="live-dot"></span> FIELD NOTES FROM THE COLOR JUNGLE</span>
+      </header>
+
+      <section class="menu-content" aria-live="polite">
+        <div class="menu-view menu-home" data-menu-view="home">
+          <p class="menu-kicker"><span></span> A COLORFUL LITTLE ADVENTURE <span></span></p>
+          <h1 class="menu-title">PIGMENT<span class="title-mark">✳</span></h1>
+          <p class="menu-subtitle">SHIFT PYROMETER</p>
+          <p class="menu-intro">Somewhere in the jungle, color has gone wild.<br>Find your shade. Follow the glow.</p>
+          <nav class="main-menu-nav" aria-label="Main menu">
+            <button class="menu-button menu-button-primary" type="button" data-action="start">
+              <span class="menu-button-icon">▶</span><span>Start game</span><span class="menu-button-arrow">↗</span>
+            </button>
+            <button class="menu-button" type="button" data-menu-target="levels"><span class="menu-button-icon">◇</span><span>Level selection</span><span class="menu-button-arrow">↗</span></button>
+            <button class="menu-button" type="button" data-menu-target="how-to-play"><span class="menu-button-icon">⌁</span><span>How to play</span><span class="menu-button-arrow">↗</span></button>
+            <button class="menu-button" type="button" data-menu-target="settings"><span class="menu-button-icon">⚙</span><span>Settings</span><span class="menu-button-arrow">↗</span></button>
+            <button class="menu-button" type="button" data-menu-target="credits"><span class="menu-button-icon">✳</span><span>Credits</span><span class="menu-button-arrow">↗</span></button>
+          </nav>
+          <p class="menu-hint"><kbd>ENTER</kbd> START ADVENTURE <span>·</span> <kbd>ESC</kbd> BACK</p>
+        </div>
+
+        <div class="menu-view menu-panel" data-menu-view="levels" hidden>
+          <p class="menu-kicker"><span></span> CHOOSE YOUR TRAIL <span></span></p>
+          <h2 class="panel-title">Pick a <em>level.</em></h2>
+          <p class="panel-copy">Each clearing has its own rhythm. Start wherever you like.</p>
+          <div class="level-grid">
+            <button class="level-card selected" type="button" data-level="1">
+              <span class="level-number">01</span><span class="level-name">Sunlit Canopy</span><span class="level-detail">60 SEC <i>·</i> EASY DOES IT</span><span class="level-play">PLAY ↗</span>
+            </button>
+            <button class="level-card" type="button" data-level="2">
+              <span class="level-number">02</span><span class="level-name">Mossy Hollow</span><span class="level-detail">45 SEC <i>·</i> QUICKER GLOW</span><span class="level-play">PLAY ↗</span>
+            </button>
+            <button class="level-card" type="button" data-level="3">
+              <span class="level-number">03</span><span class="level-name">Moonflower Wilds</span><span class="level-detail">30 SEC <i>·</i> FULL BLOOM</span><span class="level-play">PLAY ↗</span>
+            </button>
+          </div>
+          <button class="menu-button menu-button-primary level-launch" type="button" data-action="launch-selected">
+            <span class="menu-button-icon">▶</span><span>Start selected level</span><span class="menu-button-arrow">↗</span>
+          </button>
+          <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
+        </div>
+
+        <div class="menu-view menu-panel" data-menu-view="how-to-play" hidden>
+          <p class="menu-kicker"><span></span> A FIELD GUIDE <span></span></p>
+          <h2 class="panel-title">How to <em>play.</em></h2>
+          <p class="panel-copy">A tiny creature. A big colorful jungle. You know what to do.</p>
+          <div class="guide-list">
+            <div class="guide-row"><span class="guide-icon">⌖</span><span><b>Wander</b><small>Use WASD or the arrow keys to explore the clearing.</small></span><kbd>W A S D</kbd></div>
+            <div class="guide-row"><span class="guide-icon guide-colors">●</span><span><b>Shift your pigment</b><small>Match your color to the glowing orbs before you collect them.</small></span><kbd>SPACE</kbd></div>
+            <div class="guide-row"><span class="guide-icon">✳</span><span><b>Keep a streak</b><small>Matching colors in a row earns bonus points. Wrong shades cost a little.</small></span><kbd>+ POINTS</kbd></div>
+          </div>
+          <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
+        </div>
+
+        <div class="menu-view menu-panel" data-menu-view="settings" hidden>
+          <p class="menu-kicker"><span></span> MAKE YOURSELF AT HOME <span></span></p>
+          <h2 class="panel-title">Little <em>settings.</em></h2>
+          <p class="panel-copy">Make the jungle feel just right.</p>
+          <div class="settings-list">
+            <div class="setting-row"><span><b>Sound effects</b><small>Soft little tones while you play.</small></span><button class="setting-toggle" id="menu-sound-toggle" type="button" aria-pressed="false"><span></span><b>OFF</b></button></div>
+            <div class="setting-row"><span><b>Jungle animations</b><small>Fireflies, leaves, and a little atmosphere.</small></span><button class="setting-toggle is-on" id="motion-toggle" type="button" aria-pressed="true"><span></span><b>ON</b></button></div>
+          </div>
+          <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
+        </div>
+
+        <div class="menu-view menu-panel" data-menu-view="credits" hidden>
+          <p class="menu-kicker"><span></span> A SMALL THANK YOU <span></span></p>
+          <h2 class="panel-title">Made with <em>curiosity.</em></h2>
+          <p class="panel-copy">Pigment — Shift Pyrometer is a tiny browser arcade game, made from pixels, patience, and a fondness for color.</p>
+          <div class="credits-stamp"><span class="credits-flower">✳</span><span>PIGMENT LAB<small>INDEPENDENT COLOR STUDIES</small></span><span class="credits-year">EST. 2025</span></div>
+          <p class="credits-note">Thanks for wandering through. Keep being curious.</p>
+          <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
+        </div>
+      </section>
+
+      <footer class="menu-footer"><span>MADE OF PIXELS &amp; GOOD INTENTIONS</span><span>NO TWO SHADES ALIKE <i>✳</i></span></footer>
+    </main>
+
+    <main class="app-shell" id="game-app" hidden>
       <header class="topbar">
         <a class="wordmark" href="#" aria-label="Pigment home">
           <span class="wordmark-icon" aria-hidden="true"><i></i><i></i><i></i></span>
           <span>pigment<span class="wordmark-period">.</span></span>
         </a>
         <div class="topbar-note"><span class="live-dot"></span> A LITTLE COLOR STUDY</div>
-        <button class="icon-button" id="sound-toggle" type="button" aria-label="Toggle sound" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
-          <span class="sound-label">SOUND OFF</span>
-        </button>
+        <div class="game-top-actions">
+          <button class="icon-button" id="sound-toggle" type="button" aria-label="Toggle sound" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+            <span class="sound-label">SOUND OFF</span>
+          </button>
+          <button class="icon-button menu-return" id="menu-return" type="button" aria-label="Return to main menu"><span class="sound-label">MENU</span><span aria-hidden="true">⌂</span></button>
+        </div>
       </header>
 
       <section class="game-section" aria-label="Pigment game">
@@ -75,6 +177,7 @@
               <button class="start-button replay-button" id="replay-button" type="button">
                 <span>Run it again</span><span aria-hidden="true">↗</span>
               </button>
+              <button class="menu-back game-menu-back" id="game-menu-back" type="button">← MAIN MENU</button>
             </div>
           </div>
 

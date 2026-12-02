@@ -6,8 +6,11 @@
     { name: "CORAL", hex: "#ff8e78", rgb: "255, 142, 120" },
     { name: "LILAC", hex: "#c9a7ff", rgb: "201, 167, 255" },
   ];
-  const ROUND_LENGTH = 60;
-  const MAX_ORBS = 11;
+  const LEVELS = {
+    1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05 },
+    2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82 },
+    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62 },
+  };
   const MOVE_KEYS = {
     ArrowUp: "up", KeyW: "up",
     ArrowDown: "down", KeyS: "down",
@@ -25,6 +28,8 @@
   const pigmentDot = document.querySelector("#pigment-dot");
   const pigmentName = document.querySelector("#pigment-name");
   const soundToggle = document.querySelector("#sound-toggle");
+  const menuScreen = document.querySelector("#main-menu");
+  const gameApp = document.querySelector("#game-app");
 
   const state = {
     mode: "ready",
@@ -32,7 +37,8 @@
     height: 0,
     lastFrame: 0,
     elapsed: 0,
-    remaining: ROUND_LENGTH,
+    remaining: LEVELS[1].duration,
+    level: 1,
     score: 0,
     streak: 0,
     pigment: 0,
@@ -45,6 +51,7 @@
     audio: null,
   };
 
+  let selectedLevel = 1;
   const random = (min, max) => Math.random() * (max - min) + min;
 
   function resizeCanvas() {
@@ -75,8 +82,9 @@
   }
 
   function resetRound() {
+    const level = LEVELS[state.level];
     state.elapsed = 0;
-    state.remaining = ROUND_LENGTH;
+    state.remaining = level.duration;
     state.score = 0;
     state.streak = 0;
     state.spawnClock = 0;
@@ -90,7 +98,22 @@
     for (let i = 0; i < 7; i += 1) spawnOrb();
   }
 
-  function startRound() {
+  function showMenu(viewName) {
+    state.mode = "ready";
+    state.keys.clear();
+    gameMessage.hidden = true;
+    menuScreen.hidden = false;
+    gameApp.hidden = true;
+    document.querySelectorAll("[data-menu-view]").forEach((view) => {
+      view.hidden = view.dataset.menuView !== viewName;
+    });
+  }
+
+  function startRound(levelNumber) {
+    state.level = LEVELS[levelNumber] ? levelNumber : 1;
+    menuScreen.hidden = true;
+    gameApp.hidden = false;
+    resizeCanvas();
     resetRound();
     state.mode = "playing";
     loadingScreen.hidden = true;
@@ -100,7 +123,7 @@
 
   function endRound() {
     state.mode = "finished";
-    document.querySelector("#message-eyebrow").textContent = "EXPERIMENT COMPLETE";
+    document.querySelector("#message-eyebrow").textContent = `LEVEL ${String(state.level).padStart(2, "0")} COMPLETE`;
     document.querySelector("#message-title").textContent = state.score > 150 ? "Color genius." : "Lovely work.";
     document.querySelector("#message-copy").textContent = `You collected ${state.score} pigment${state.score === 1 ? "" : "s"} and found a ${state.streak > 2 ? "lovely" : "little"} streak.`;
     gameMessage.hidden = false;
@@ -185,10 +208,11 @@
   }
 
   function update(delta) {
+    const level = LEVELS[state.level];
     state.elapsed += delta;
-    state.remaining = Math.max(0, ROUND_LENGTH - state.elapsed);
+    state.remaining = Math.max(0, level.duration - state.elapsed);
     state.spawnClock += delta;
-    if (state.spawnClock > 1.05 && state.orbs.length < MAX_ORBS) {
+    if (state.spawnClock > level.spawnInterval && state.orbs.length < level.maxOrbs) {
       spawnOrb();
       state.spawnClock = 0;
     }
@@ -401,7 +425,9 @@
       } else if (event.code === "Digit3") {
         shiftPigment(2);
       } else if (event.code === "Enter" && state.mode !== "playing") {
-        startRound();
+        startRound(1);
+      } else if (event.code === "Escape" && !menuScreen.hidden) {
+        showMenu("home");
       }
     });
 
@@ -425,14 +451,57 @@
       button.addEventListener("lostpointercapture", release);
     });
 
-    document.querySelector("#start-button").addEventListener("click", startRound);
-    document.querySelector("#replay-button").addEventListener("click", startRound);
+    document.querySelector("#start-button").addEventListener("click", () => startRound(state.level));
+    document.querySelector("#replay-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
-    soundToggle.addEventListener("click", () => {
-      state.soundOn = !state.soundOn;
-      soundToggle.setAttribute("aria-pressed", String(state.soundOn));
-      soundToggle.querySelector(".sound-label").textContent = state.soundOn ? "SOUND ON" : "SOUND OFF";
-      if (state.soundOn) playTone(520, .08);
+    const setSound = (enabled) => {
+      state.soundOn = enabled;
+      soundToggle.setAttribute("aria-pressed", String(enabled));
+      soundToggle.querySelector(".sound-label").textContent = enabled ? "SOUND ON" : "SOUND OFF";
+      const menuSoundToggle = document.querySelector("#menu-sound-toggle");
+      menuSoundToggle.setAttribute("aria-pressed", String(enabled));
+      menuSoundToggle.classList.toggle("is-on", enabled);
+      menuSoundToggle.querySelector("b").textContent = enabled ? "ON" : "OFF";
+      if (enabled) playTone(520, .08);
+    };
+
+    soundToggle.addEventListener("click", () => setSound(!state.soundOn));
+    document.querySelector("#menu-sound-toggle").addEventListener("click", () => setSound(!state.soundOn));
+
+    document.querySelector("#motion-toggle").addEventListener("click", (event) => {
+      const toggle = event.currentTarget;
+      const enabled = toggle.getAttribute("aria-pressed") !== "true";
+      toggle.setAttribute("aria-pressed", String(enabled));
+      toggle.classList.toggle("is-on", enabled);
+      toggle.querySelector("b").textContent = enabled ? "ON" : "OFF";
+      document.body.classList.toggle("no-jungle-motion", !enabled);
+    });
+
+    document.querySelectorAll("[data-menu-target]").forEach((button) => {
+      button.addEventListener("click", () => showMenu(button.dataset.menuTarget));
+    });
+    document.querySelectorAll("[data-action='start']").forEach((button) => {
+      button.addEventListener("click", () => startRound(1));
+    });
+    document.querySelector("[data-action='launch-selected']").addEventListener("click", () => startRound(selectedLevel));
+    document.querySelectorAll("[data-level]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.level) === selectedLevel));
+      button.addEventListener("click", () => {
+        selectedLevel = Number(button.dataset.level);
+        document.querySelectorAll("[data-level]").forEach((levelButton) => {
+          const isSelected = levelButton === button;
+          levelButton.classList.toggle("selected", isSelected);
+          levelButton.setAttribute("aria-pressed", String(isSelected));
+        });
+      });
+    });
+    document.querySelector("#menu-return").addEventListener("click", () => showMenu("home"));
+    document.querySelector("#game-menu-back").addEventListener("click", () => showMenu("home"));
+    document.querySelectorAll(".wordmark").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        showMenu("home");
+      });
     });
   }
 
