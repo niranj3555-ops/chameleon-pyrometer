@@ -185,6 +185,8 @@ h1 span { color: #89958d; font-weight: 350; }
 .player-health-row b { color: #dce8d9; font-weight: 500; }
 .player-health-track { width: 64px; height: 3px; overflow: hidden; border-radius: 4px; background: rgba(235,244,227,.15); }
 .player-health-track span { width: 100%; height: 100%; display: block; background: linear-gradient(90deg, #ff647c, #ffd17a, #7dff9f); transition: width .15s ease; }
+.player-health-track[data-status="critical"] span { background: #ff647c; box-shadow: 0 0 7px #ff647c; animation: heat-warning .5s ease-in-out infinite alternate; }
+.player-health-track[data-status="hurt"] span { background: #ffc86d; }
 
 .canvas-wrap {
   position: relative;

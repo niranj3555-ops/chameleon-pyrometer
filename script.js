@@ -231,6 +231,8 @@
     const level = LEVELS[levelNumber] ? levelNumber : 1;
     if (level > state.highestUnlockedLevel) return;
     state.level = level;
+    selectedLevel = level;
+    updateLevelCards();
     menuScreen.hidden = true;
     gameApp.hidden = false;
     resizeCanvas();
@@ -239,7 +241,7 @@
     loadingScreen.hidden = true;
     gameMessage.hidden = true;
     state.lastFrame = performance.now();
-    showFeedback(`FIELD GUIDE: MATCH THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, THEN REACH THE EXIT.`, "info", 5200);
+    showFeedback(`FIELD GUIDE: ATTUNE THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, BALANCE THE BEAM, EVADE GLOWING EYES, THEN REACH THE EXIT.`, "info", 5600);
   }
 
   function endRound(success, reason) {
@@ -311,6 +313,7 @@
     healthValue.textContent = String(Math.round(state.health));
     playerHealthFill.style.width = `${Math.max(0, state.health)}%`;
     playerHealthTrack.setAttribute("aria-valuenow", String(Math.round(state.health)));
+    playerHealthTrack.dataset.status = state.health < 30 ? "critical" : state.health < 60 ? "hurt" : "healthy";
     if (state.scene) {
       const activeCheckpoints = state.scene.checkpoints.filter((checkpoint) => checkpoint.active).length;
       const balancedCrystals = state.scene.beam.crystals.filter((crystal) => !crystal.lost).length;
@@ -680,6 +683,7 @@
         crystal.fallingVY = 10;
         crystal.lost = true;
         crystal.respawnAt = state.elapsed + 2.4;
+        state.score = Math.max(0, state.score - 10);
         createBurst(crystal.fallingX, crystal.fallingY, state.pigment, 8);
         if (Math.hypot(state.player.x - crystal.fallingX, state.player.y - crystal.fallingY) < 52) {
           damagePlayer(10, "A falling balance crystal struck you");
@@ -742,6 +746,7 @@
       if (checkpoint.active || Math.abs(player.x - checkpoint.x * state.width) > 23) return;
       checkpoint.active = true;
       state.lastCheckpoint = index + 1;
+      state.health = Math.min(100, state.health + 18);
       showFeedback(`CHECKPOINT ${index + 1} SECURED`, "success");
       updateHud();
     });
@@ -931,6 +936,7 @@
       maxAngle: .24 + level.beamSpeed * .22,
       phase: seededRandom() * Math.PI * 2,
       crystals: [-.58, 0, .58].map((offset, index) => ({
+        index,
         offset,
         initialOffset: offset,
         mass: [1.1, .9, 1.2][index],
@@ -1702,7 +1708,7 @@
       ctx.save();
       ctx.translate(x, y - 10);
       ctx.rotate(beam.angle);
-      drawBalanceCrystalShape(0, 0, 9, PALETTE[(Math.round((crystal.offset + 1) * 1.5) % 3 + 3) % 3].hex);
+      drawBalanceCrystalShape(0, 0, 9, PALETTE[crystal.index].hex);
       ctx.restore();
     });
   }
@@ -1886,6 +1892,11 @@
     for (const tree of state.scene.trees.filter((item) => item.depth >= .3).sort(byDepth)) {
       drawTree(tree, time);
     }
+    drawPit();
+    for (const checkpoint of state.scene.checkpoints) drawCheckpoint(checkpoint, time);
+    for (const predator of state.scene.predators) drawPredator(predator, time);
+    drawExitGate(time);
+    drawBeam(time);
     drawAmbientParticles(time);
   }
 
@@ -1928,6 +1939,13 @@
     ctx.scale(facing, 1);
     ctx.rotate(tilt);
     ctx.scale(pulse, jumping && player.vy < 0 ? .96 : 1);
+    if (state.elapsed < player.invulnerableUntil && Math.floor(time * 16) % 2 === 0) ctx.globalAlpha = .45;
+    if (player.damageFlash > 0) {
+      ctx.fillStyle = `rgba(255, 75, 110, ${player.damageFlash * .35})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * 1.65, radius * 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.strokeStyle = pigment.hex;
     ctx.shadowColor = pigment.hex;
@@ -2031,6 +2049,7 @@
   }
 
   function bindControls() {
+    updateLevelCards();
     window.addEventListener("keydown", (event) => {
       const direction = MOVE_KEYS[event.code];
       if (direction) {
@@ -2103,6 +2122,7 @@
 
     document.querySelector("#start-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#replay-button").addEventListener("click", () => startRound(state.level));
+    document.querySelector("#next-level-button").addEventListener("click", () => startRound(Math.min(3, state.level + 1)));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
     document.querySelector("#touch-attune").addEventListener("click", activateNearbyFeature);
     for (const [id, control] of [["touch-heat", "heat"], ["touch-cool", "cool"]]) {
@@ -2152,11 +2172,7 @@
       button.setAttribute("aria-pressed", String(Number(button.dataset.level) === selectedLevel));
       button.addEventListener("click", () => {
         selectedLevel = Number(button.dataset.level);
-        document.querySelectorAll("[data-level]").forEach((levelButton) => {
-          const isSelected = levelButton === button;
-          levelButton.classList.toggle("selected", isSelected);
-          levelButton.setAttribute("aria-pressed", String(isSelected));
-        });
+        updateLevelCards();
       });
     });
     document.querySelector("#menu-return").addEventListener("click", () => showMenu("home"));
