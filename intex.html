@@ -81,6 +81,7 @@
             <div class="guide-row"><span class="guide-icon">⌖</span><span><b>Wander</b><small>Move left and right through the clearing.</small></span><kbd>A / D</kbd></div>
             <div class="guide-row"><span class="guide-icon">↟</span><span><b>Hop between platforms</b><small>Jump with W or Space. Land on the floating stone platforms.</small></span><kbd>W / SPACE</kbd></div>
             <div class="guide-row"><span class="guide-icon guide-colors">●</span><span><b>Shift your pigment</b><small>Match your color to the glowing orbs before you collect them.</small></span><kbd>E / 1–3</kbd></div>
+            <div class="guide-row"><span class="guide-icon">✧</span><span><b>Wake the vine circuits</b><small>Stand close and press F. Every vine only responds to its own color.</small></span><kbd>F</kbd></div>
             <div class="guide-row"><span class="guide-icon">✳</span><span><b>Keep a streak</b><small>Matching colors in a row earns bonus points. Wrong shades cost a little.</small></span><kbd>+ POINTS</kbd></div>
           </div>
           <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
@@ -145,8 +146,9 @@
               <span class="hud-label">YOUR PIGMENT</span>
               <div class="pigment-readout">
                 <span class="pigment-dot" id="pigment-dot"></span>
-                <span class="hud-value hud-color-name" id="pigment-name">MINT</span>
+                <span class="hud-value hud-color-name" id="pigment-name">RED</span>
               </div>
+              <div class="network-readout"><span>VINE CIRCUITS</span><b id="network-count">0/3</b></div>
             </div>
             <div class="hud-stat hud-stat-right">
               <span class="hud-label">TIME</span>
@@ -163,12 +165,12 @@
                 <div class="loading-mark" aria-hidden="true"><span></span><span></span><span></span></div>
                 <p class="eyebrow">PIGMENT LAB / FIELD TEST 01</p>
                 <h2>Find your<br><em>true color.</em></h2>
-                <p class="loading-copy">Leap between jungle platforms and match your pigment to the glowing cells.<br>Collect them before the little timer runs out.</p>
+                <p class="loading-copy">Leap between platforms, match glowing cells, and attune the jungle vines.<br>Find the right color before the little timer runs out.</p>
                 <div class="loader-track" aria-hidden="true"><span></span></div>
                 <button class="start-button" id="start-button" type="button">
                   <span>Start the experiment</span><span aria-hidden="true">↗</span>
                 </button>
-                <p class="loading-footnote">A / D MOVE <span>·</span> W / SPACE JUMP <span>·</span> E SHIFT</p>
+                <p class="loading-footnote">A / D MOVE <span>·</span> W / SPACE JUMP <span>·</span> E SHIFT <span>·</span> F ATTUNE</p>
               </div>
             </div>
             <div class="game-message" id="game-message" hidden>
@@ -180,10 +182,12 @@
               </button>
               <button class="menu-back game-menu-back" id="game-menu-back" type="button">← MAIN MENU</button>
             </div>
+            <div class="interaction-prompt" id="interaction-prompt" hidden></div>
+            <div class="game-feedback" id="game-feedback" role="status" aria-live="polite" hidden></div>
           </div>
 
           <div class="game-footer">
-            <div class="footer-instruction">A / D MOVE <span class="footer-divider">·</span> W / SPACE JUMP <span class="footer-divider">·</span> E SHIFT COLOR</div>
+            <div class="footer-instruction">A/D MOVE <span class="footer-divider">·</span> W/SPACE JUMP <span class="footer-divider">·</span> E COLOR <span class="footer-divider">·</span> F ATTUNE</div>
             <div class="streak-readout"><span class="streak-spark">✳</span> STREAK <span id="streak-value">0</span></div>
           </div>
         </div>
@@ -191,9 +195,9 @@
         <div class="below-game">
           <div class="color-legend" aria-label="Available pigments">
             <span class="legend-label">THE PALETTE</span>
-            <span class="legend-item"><i class="legend-swatch mint"></i> MINT <kbd>1</kbd></span>
-            <span class="legend-item"><i class="legend-swatch coral"></i> CORAL <kbd>2</kbd></span>
-            <span class="legend-item"><i class="legend-swatch lilac"></i> LILAC <kbd>3</kbd></span>
+            <span class="legend-item"><i class="legend-swatch red"></i> RED <kbd>1</kbd></span>
+            <span class="legend-item"><i class="legend-swatch blue"></i> BLUE <kbd>2</kbd></span>
+            <span class="legend-item"><i class="legend-swatch green"></i> GREEN <kbd>3</kbd></span>
           </div>
           <p class="tiny-note">GOOD THINGS TAKE A LITTLE COLOR.</p>
         </div>
@@ -204,7 +208,10 @@
             <button type="button" data-direction="left" aria-label="Move left">←</button>
             <button type="button" data-direction="right" aria-label="Move right">→</button>
           </div>
-          <button class="touch-shift" id="touch-shift" type="button">SHIFT <span>↻</span></button>
+          <div class="touch-actions">
+            <button class="touch-shift" id="touch-shift" type="button">SHIFT <span>↻</span></button>
+            <button class="touch-attune" id="touch-attune" type="button">ATTUNE <span>✧</span></button>
+          </div>
         </div>
       </section>
 

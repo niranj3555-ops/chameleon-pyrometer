@@ -2,9 +2,9 @@
   "use strict";
 
   const PALETTE = [
-    { name: "MINT", hex: "#a7f3c7", rgb: "167, 243, 199" },
-    { name: "CORAL", hex: "#ff8e78", rgb: "255, 142, 120" },
-    { name: "LILAC", hex: "#c9a7ff", rgb: "201, 167, 255" },
+    { name: "RED", hex: "#ff647c", rgb: "255, 100, 124" },
+    { name: "BLUE", hex: "#66b8ff", rgb: "102, 184, 255" },
+    { name: "GREEN", hex: "#7dff9f", rgb: "125, 255, 159" },
   ];
   const LEVELS = {
     1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05 },
@@ -17,6 +17,7 @@
   };
   const JUMP_KEYS = new Set(["ArrowUp", "KeyW", "Space"]);
   const GRAVITY = 1400;
+  const ATTUNE_RANGE = 52;
 
   const canvas = document.querySelector("#game-canvas");
   const ctx = canvas.getContext("2d");
@@ -27,6 +28,9 @@
   const streakValue = document.querySelector("#streak-value");
   const pigmentDot = document.querySelector("#pigment-dot");
   const pigmentName = document.querySelector("#pigment-name");
+  const networkCount = document.querySelector("#network-count");
+  const interactionPrompt = document.querySelector("#interaction-prompt");
+  const gameFeedback = document.querySelector("#game-feedback");
   const soundToggle = document.querySelector("#sound-toggle");
   const menuScreen = document.querySelector("#main-menu");
   const gameApp = document.querySelector("#game-app");
@@ -59,6 +63,7 @@
   };
 
   let selectedLevel = 1;
+  let feedbackTimer = 0;
   const random = (min, max) => Math.random() * (max - min) + min;
 
   function resizeCanvas() {
@@ -73,7 +78,18 @@
     canvas.width = Math.round(bounds.width * pixelRatio);
     canvas.height = Math.round(bounds.height * pixelRatio);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    state.scene = state.width && state.height ? createScene() : null;
+    const previousScene = state.scene;
+    state.scene = createScene();
+    if (previousScene) {
+      state.scene.vines.forEach((vine, index) => {
+        vine.activated = Boolean(previousScene.vines[index] && previousScene.vines[index].activated);
+        vine.activatedAt = previousScene.vines[index] ? previousScene.vines[index].activatedAt : 0;
+      });
+      state.scene.networks.forEach((network, index) => {
+        network.activated = Boolean(previousScene.networks[index] && previousScene.networks[index].activated);
+        network.activatedAt = previousScene.networks[index] ? previousScene.networks[index].activatedAt : 0;
+      });
+    }
 
     if (!state.player.x || !state.player.y) {
       state.player.x = state.width / 2;
@@ -92,6 +108,7 @@
     pigmentDot.style.backgroundColor = pigment.hex;
     pigmentDot.style.color = pigment.hex;
     pigmentName.textContent = pigment.name;
+    pigmentName.style.color = pigment.hex;
   }
 
   function resetRound() {
@@ -111,6 +128,19 @@
     state.player.animationState = "idle";
     state.player.animationTime = 0;
     state.player.jumpQueued = false;
+    if (state.scene) {
+      state.scene.vines.forEach((vine) => {
+        vine.activated = false;
+        vine.activatedAt = 0;
+      });
+      state.scene.networks.forEach((network) => {
+        network.activated = false;
+        network.activatedAt = 0;
+      });
+    }
+    interactionPrompt.hidden = true;
+    gameFeedback.hidden = true;
+    window.clearTimeout(feedbackTimer);
     state.keys.clear();
     setPigment(0);
     updateHud();
@@ -121,6 +151,9 @@
     state.mode = "ready";
     state.keys.clear();
     gameMessage.hidden = true;
+    interactionPrompt.hidden = true;
+    gameFeedback.hidden = true;
+    window.clearTimeout(feedbackTimer);
     menuScreen.hidden = false;
     gameApp.hidden = true;
     document.querySelectorAll("[data-menu-view]").forEach((view) => {
@@ -142,6 +175,7 @@
 
   function endRound() {
     state.mode = "finished";
+    interactionPrompt.hidden = true;
     document.querySelector("#message-eyebrow").textContent = `LEVEL ${String(state.level).padStart(2, "0")} COMPLETE`;
     document.querySelector("#message-title").textContent = state.score > 150 ? "Color genius." : "Lovely work.";
     document.querySelector("#message-copy").textContent = `You collected ${state.score} pigment${state.score === 1 ? "" : "s"} and found a ${state.streak > 2 ? "lovely" : "little"} streak.`;
@@ -152,6 +186,18 @@
     scoreValue.textContent = String(state.score).padStart(3, "0");
     timeValue.textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
     streakValue.textContent = String(state.streak);
+    const activeNetworks = state.scene ? state.scene.networks.filter((network) => network.activated).length : 0;
+    networkCount.textContent = `${activeNetworks}/3`;
+  }
+
+  function showFeedback(message, kind) {
+    gameFeedback.textContent = message;
+    gameFeedback.dataset.kind = kind;
+    gameFeedback.hidden = false;
+    window.clearTimeout(feedbackTimer);
+    feedbackTimer = window.setTimeout(() => {
+      gameFeedback.hidden = true;
+    }, kind === "warning" ? 1500 : 1850);
   }
 
   function spawnOrb() {
@@ -304,6 +350,7 @@
     }
 
     movePlayer(delta);
+    updateInteractionPrompt();
     for (let i = state.orbs.length - 1; i >= 0; i -= 1) {
       const orb = state.orbs[i];
       if (Math.hypot(orb.x - state.player.x, orb.y - state.player.y) < orb.radius + state.player.radius) {
@@ -358,16 +405,29 @@
       });
     }
 
-    for (let i = 0; i < 14; i += 1) {
-      const left = i % 2 === 0;
+    const vinePositions = [.11, .24, .88, .83, .76, .13, .49, .39, .61];
+    for (let i = 0; i < vinePositions.length; i += 1) {
       vines.push({
-        x: left ? range(.015, .27) : range(.73, .985),
-        length: range(state.height * .15, state.height * .43),
+        x: vinePositions[i],
+        length: range(state.height * .56, state.height * .75),
         phase: range(0, Math.PI * 2),
-        depth: range(.55, 1),
-        hue: Math.floor(range(0, 3)),
+        depth: .72 + range(0, .28),
+        hue: i % PALETTE.length,
+        activated: false,
+        activatedAt: 0,
       });
     }
+
+    const networkLanes = [.79, .84, .74];
+    const networks = PALETTE.map((_, hue) => ({
+      hue,
+      activated: false,
+      activatedAt: 0,
+      points: Array.from({ length: 5 }, (_, i) => ({
+        x: .12 + i * .19,
+        y: networkLanes[hue] + Math.sin(i * 1.4 + hue) * .018,
+      })),
+    }));
 
     for (let i = 0; i < 20; i += 1) {
       const left = i % 2 === 0;
@@ -417,6 +477,7 @@
       plants,
       crystals,
       platforms,
+      networks,
       kilns: [
         { x: .095, y: .81, scale: Math.min(1, state.height / 390), hue: 0 },
         { x: .905, y: .79, scale: Math.min(1, state.height / 390), hue: 2 },
@@ -492,9 +553,9 @@
     ctx.restore();
 
     for (const light of [
-      { x: width * .16, y: height * .48, color: "167, 243, 199" },
-      { x: width * .84, y: height * .58, color: "201, 167, 255" },
-      { x: width * .51, y: height * .92, color: "255, 142, 120" },
+      { x: width * .16, y: height * .48, color: "125, 255, 159" },
+      { x: width * .84, y: height * .58, color: "102, 184, 255" },
+      { x: width * .51, y: height * .92, color: "255, 100, 124" },
     ]) {
       const radius = Math.max(width, height) * .23;
       const glow = ctx.createRadialGradient(light.x, light.y, 0, light.x, light.y, radius);
@@ -555,28 +616,180 @@
 
   function drawVine(vine, time) {
     const pigment = PALETTE[vine.hue];
-    const x = vine.x * state.width + (state.width / 2 - state.player.x) * vine.depth * .1;
-    const sway = Math.sin(time * .8 + vine.phase) * 13 * vine.depth;
+    const geometry = vineGeometry(vine, time);
+    const { x, sway } = geometry;
     const length = vine.length;
+    const activationPulse = .5 + (Math.sin(time * 5 + vine.phase) + 1) * .5;
+    const transition = vine.activated ? Math.min(1, Math.max(0, (time - vine.activatedAt) / .45)) : 0;
     ctx.save();
-    ctx.globalAlpha = .35 + vine.depth * .38;
-    ctx.strokeStyle = "#438357";
-    ctx.lineWidth = 2.2 * vine.depth;
+    ctx.globalAlpha = .38 + vine.depth * .28 + transition * .28;
+    ctx.strokeStyle = `rgba(${pigment.rgb}, ${.58 + transition * .42})`;
+    ctx.shadowColor = pigment.hex;
+    ctx.shadowBlur = transition * (9 + activationPulse * 9);
+    ctx.lineWidth = (2.2 + transition * .8) * vine.depth;
     ctx.beginPath();
     ctx.moveTo(x, -5);
     ctx.bezierCurveTo(x + sway, length * .35, x - sway * .7, length * .65, x + sway, length);
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     for (let i = 1; i <= 4; i += 1) {
       const leafY = length * i / 5;
       const leafX = x + sway * Math.sin(i / 5 * Math.PI);
       const side = i % 2 ? 1 : -1;
-      ctx.fillStyle = i % 2 ? "#65b874" : pigment.hex;
+      ctx.fillStyle = transition > .35 ? pigment.hex : i % 2 ? "#65b874" : pigment.hex;
       ctx.beginPath();
       ctx.ellipse(leafX + side * 8, leafY, 8 * vine.depth, 3.2 * vine.depth, side * .45, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = pigment.hex;
+    ctx.shadowColor = pigment.hex;
+    ctx.shadowBlur = 3 + transition * (9 + activationPulse * 8);
+    ctx.beginPath();
+    ctx.arc(geometry.tipX, geometry.tipY, vine.activated ? 4 + activationPulse * 2 : 3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
+  }
+
+  function vineGeometry(vine, time) {
+    const x = vine.x * state.width + (state.width / 2 - state.player.x) * vine.depth * .1;
+    const sway = Math.sin(time * .8 + vine.phase) * 13 * vine.depth;
+    return { x, sway, tipX: x + sway, tipY: vine.length };
+  }
+
+  function drawNetwork(network, time) {
+    const pigment = PALETTE[network.hue];
+    const activePulse = .65 + (Math.sin(time * 4 + network.hue) + 1) * .2;
+    const transition = network.activated ? Math.min(1, Math.max(0, (time - network.activatedAt) / .65)) : 0;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = network.activated ? 2.6 : 1.5;
+    ctx.strokeStyle = `rgba(${pigment.rgb}, ${.18 + transition * activePulse})`;
+    ctx.shadowColor = pigment.hex;
+    ctx.shadowBlur = transition * 12;
+    ctx.setLineDash(transition > 0 ? [7, 7] : [2, 8]);
+    ctx.lineDashOffset = -time * 18 * transition;
+    ctx.beginPath();
+    network.points.forEach((point, index) => {
+      const x = point.x * state.width;
+      const y = point.y * state.height;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (const point of network.points) {
+      const x = point.x * state.width;
+      const y = point.y * state.height;
+      ctx.globalAlpha = .3 + transition * .5;
+      ctx.fillStyle = `rgba(${pigment.rgb}, ${.55 + transition * .45})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.3 + transition * (1.2 + activePulse), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const core = network.points[2];
+    const coreX = core.x * state.width;
+    const coreY = core.y * state.height;
+    if (transition < 1) {
+      ctx.globalAlpha = .24;
+      ctx.strokeStyle = pigment.hex;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, 8 + Math.sin(time * 2 + network.hue) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (transition > 0) {
+      ctx.globalAlpha = .35 + transition * .47;
+      ctx.fillStyle = pigment.hex;
+      ctx.shadowBlur = transition * 16;
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, 5 + transition * activePulse * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function distanceToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lengthSquared = dx * dx + dy * dy;
+    const projection = lengthSquared
+      ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lengthSquared))
+      : 0;
+    return Math.hypot(px - (x1 + projection * dx), py - (y1 + projection * dy));
+  }
+
+  function nearestActivationTarget(time) {
+    if (!state.scene) return null;
+    let nearest = null;
+    const player = state.player;
+
+    for (const vine of state.scene.vines) {
+      if (vine.activated) continue;
+      const geometry = vineGeometry(vine, time);
+      const distance = distanceToSegment(player.x, player.y, geometry.x, 0, geometry.tipX, geometry.tipY);
+      if (!nearest || distance < nearest.distance) {
+        nearest = { kind: "vine", feature: vine, distance, x: geometry.tipX, y: geometry.tipY };
+      }
+    }
+
+    for (const network of state.scene.networks) {
+      if (network.activated) continue;
+      const core = network.points[2];
+      const x = core.x * state.width;
+      const y = core.y * state.height;
+      const distance = Math.hypot(player.x - x, player.y - y);
+      if (!nearest || distance < nearest.distance) {
+        nearest = { kind: "network", feature: network, distance, x, y };
+      }
+    }
+    return nearest;
+  }
+
+  function updateInteractionPrompt() {
+    if (state.mode !== "playing") {
+      interactionPrompt.hidden = true;
+      return;
+    }
+    const target = nearestActivationTarget(state.visualTime);
+    if (!target || target.distance > ATTUNE_RANGE) {
+      interactionPrompt.hidden = true;
+      return;
+    }
+    const pigment = PALETTE[target.feature.hue];
+    interactionPrompt.textContent = `F / ATTUNE • ${pigment.name} ${target.kind.toUpperCase()}`;
+    interactionPrompt.style.color = pigment.hex;
+    interactionPrompt.hidden = false;
+  }
+
+  function activateNearbyFeature() {
+    if (state.mode !== "playing") return;
+    const target = nearestActivationTarget(state.visualTime);
+    if (!target || target.distance > ATTUNE_RANGE) {
+      showFeedback("GET CLOSER TO A VINE OR NETWORK NODE", "info");
+      return;
+    }
+
+    const requiredPigment = PALETTE[target.feature.hue];
+    if (state.pigment !== target.feature.hue) {
+      showFeedback(`WRONG PIGMENT • ${requiredPigment.name} REQUIRED, ${PALETTE[state.pigment].name} ACTIVE`, "warning");
+      createBurst(target.x, target.y, target.feature.hue, 6);
+      playTone(150, .14);
+      return;
+    }
+
+    target.feature.activated = true;
+    target.feature.activatedAt = state.visualTime;
+    state.score += target.kind === "network" ? 30 : 15;
+    createBurst(target.x, target.y, target.feature.hue, target.kind === "network" ? 20 : 14);
+    updateHud();
+    showFeedback(`${requiredPigment.name} ${target.kind.toUpperCase()} ATTUNED`, "success");
+    playTone(target.kind === "network" ? 760 : 640, .16);
   }
 
   function drawGlowPlant(plant, time) {
@@ -798,6 +1011,7 @@
     for (const tree of state.scene.trees.filter((item) => item.depth < .3).sort(byDepth)) {
       drawTree(tree, time);
     }
+    for (const network of state.scene.networks) drawNetwork(network, time);
     for (const vine of state.scene.vines.filter((item) => item.depth < .73)) {
       drawVine(vine, time);
     }
@@ -860,6 +1074,8 @@
     ctx.scale(pulse, jumping && player.vy < 0 ? .96 : 1);
 
     ctx.strokeStyle = pigment.hex;
+    ctx.shadowColor = pigment.hex;
+    ctx.shadowBlur = 8;
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -876,6 +1092,7 @@
     ctx.beginPath();
     ctx.ellipse(0, breath, radius * 1.03, radius * .77, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.shadowBlur = 0;
 
     ctx.fillStyle = pigment.hex;
     ctx.beginPath();
@@ -973,6 +1190,8 @@
         return;
       } else if (event.code === "KeyE") {
         shiftPigment(state.pigment + 1);
+      } else if (event.code === "KeyF") {
+        activateNearbyFeature();
       } else if (event.code === "Digit1") {
         shiftPigment(0);
       } else if (event.code === "Digit2") {
@@ -1015,6 +1234,7 @@
     document.querySelector("#start-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#replay-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
+    document.querySelector("#touch-attune").addEventListener("click", activateNearbyFeature);
     const setSound = (enabled) => {
       state.soundOn = enabled;
       soundToggle.setAttribute("aria-pressed", String(enabled));
