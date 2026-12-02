@@ -12,11 +12,11 @@
     3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62 },
   };
   const MOVE_KEYS = {
-    ArrowUp: "up", KeyW: "up",
-    ArrowDown: "down", KeyS: "down",
     ArrowLeft: "left", KeyA: "left",
     ArrowRight: "right", KeyD: "right",
   };
+  const JUMP_KEYS = new Set(["ArrowUp", "KeyW", "Space"]);
+  const GRAVITY = 1400;
 
   const canvas = document.querySelector("#game-canvas");
   const ctx = canvas.getContext("2d");
@@ -44,7 +44,11 @@
     streak: 0,
     pigment: 0,
     spawnClock: 0,
-    player: { x: 0, y: 0, radius: 15, speed: 235, facing: 1 },
+    player: {
+      x: 0, y: 0, radius: 15, halfWidth: 13, halfHeight: 14,
+      speed: 235, vx: 0, vy: 0, facing: 1, grounded: true,
+      animationState: "idle", animationTime: 0, jumpQueued: false,
+    },
     orbs: [],
     particles: [],
     scene: null,
@@ -59,6 +63,10 @@
 
   function resizeCanvas() {
     const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) {
+      state.scene = null;
+      return;
+    }
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     state.width = bounds.width;
     state.height = bounds.height;
@@ -71,8 +79,9 @@
       state.player.x = state.width / 2;
       state.player.y = state.height / 2;
     } else {
-      state.player.x = Math.min(state.width - 22, Math.max(22, state.player.x));
-      state.player.y = Math.min(state.height - 22, Math.max(22, state.player.y));
+      const edgePadding = state.player.radius * 2.7;
+      state.player.x = Math.min(state.width - edgePadding, Math.max(edgePadding, state.player.x));
+      state.player.y = Math.min(state.height - state.player.halfHeight, Math.max(state.player.halfHeight, state.player.y));
     }
     draw(state.visualTime);
   }
@@ -95,7 +104,13 @@
     state.orbs = [];
     state.particles = [];
     state.player.x = state.width / 2;
-    state.player.y = state.height / 2;
+    state.player.y = groundSurface() - state.player.halfHeight;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
+    state.player.animationState = "idle";
+    state.player.animationTime = 0;
+    state.player.jumpQueued = false;
     state.keys.clear();
     setPigment(0);
     updateHud();
@@ -197,18 +212,85 @@
     playTone(360 + state.pigment * 100, .06);
   }
 
-  function movePlayer(delta) {
-    const horizontal = Number(state.keys.has("right")) - Number(state.keys.has("left"));
-    const vertical = Number(state.keys.has("down")) - Number(state.keys.has("up"));
-    const magnitude = Math.hypot(horizontal, vertical) || 1;
-    const distance = state.player.speed * delta / magnitude;
-    state.player.x += horizontal * distance;
-    state.player.y += vertical * distance;
-    if (horizontal !== 0) state.player.facing = horizontal > 0 ? 1 : -1;
+  function groundSurface() {
+    return state.height - 13;
+  }
 
-    const pad = state.player.radius + 3;
-    state.player.x = Math.max(pad, Math.min(state.width - pad, state.player.x));
-    state.player.y = Math.max(pad, Math.min(state.height - pad, state.player.y));
+  function platformBounds(platform) {
+    const height = Math.max(9, platform.width * .17);
+    return {
+      left: platform.x * state.width,
+      right: platform.x * state.width + platform.width,
+      top: platform.y * state.height - height * .55,
+      height,
+    };
+  }
+
+  function movePlayer(delta) {
+    const player = state.player;
+    const horizontal = Number(state.keys.has("right")) - Number(state.keys.has("left"));
+    const targetSpeed = horizontal * player.speed;
+    const response = 1 - Math.exp(-delta * (horizontal ? 13 : 18));
+    player.vx += (targetSpeed - player.vx) * response;
+    if (Math.abs(player.vx) < 1) player.vx = 0;
+    if (horizontal) player.facing = horizontal > 0 ? 1 : -1;
+
+    player.x += player.vx * delta;
+    const edgePadding = player.radius * 2.7;
+    if (player.x < edgePadding) {
+      player.x = edgePadding;
+      player.vx = Math.max(0, player.vx);
+    } else if (player.x > state.width - edgePadding) {
+      player.x = state.width - edgePadding;
+      player.vx = Math.min(0, player.vx);
+    }
+
+    if (player.jumpQueued && player.grounded) {
+      const jumpHeight = Math.max(95, state.height * .34);
+      player.vy = -Math.sqrt(2 * GRAVITY * jumpHeight);
+      player.grounded = false;
+      createBurst(player.x, player.y + player.halfHeight, state.pigment, 5);
+      playTone(440, .07);
+    }
+    player.jumpQueued = false;
+
+    const previousBottom = player.y + player.halfHeight;
+    player.vy = Math.min(720, player.vy + GRAVITY * delta);
+    const nextY = player.y + player.vy * delta;
+    const nextBottom = nextY + player.halfHeight;
+    let landingTop = Infinity;
+
+    if (player.vy >= 0 && state.scene) {
+      for (const platform of state.scene.platforms) {
+        const bounds = platformBounds(platform);
+        const overlaps = player.x + player.halfWidth > bounds.left
+          && player.x - player.halfWidth < bounds.right;
+        if (overlaps && previousBottom <= bounds.top + 1 && nextBottom >= bounds.top && bounds.top < landingTop) {
+          landingTop = bounds.top;
+        }
+      }
+    }
+
+    player.y = nextY;
+    player.grounded = false;
+    if (landingTop !== Infinity) {
+      player.y = landingTop - player.halfHeight;
+      player.vy = 0;
+      player.grounded = true;
+    } else if (nextBottom >= groundSurface()) {
+      player.y = groundSurface() - player.halfHeight;
+      player.vy = 0;
+      player.grounded = true;
+    }
+
+    if (player.y - player.halfHeight < 5) {
+      player.y = player.halfHeight + 5;
+      player.vy = Math.max(0, player.vy);
+    }
+
+    const moving = Math.abs(player.vx) > 18;
+    player.animationState = !player.grounded ? "jump" : moving ? "walk" : "idle";
+    player.animationTime += delta;
   }
 
   function update(delta) {
@@ -312,8 +394,8 @@
     for (let i = 0; i < 7; i += 1) {
       const left = i % 2 === 0;
       platforms.push({
-        x: left ? range(.06, .3) : range(.7, .94),
-        y: range(.32, .78),
+        x: left ? range(.08, .27) : range(.72, .87),
+        y: range(.72, .84),
         width: range(42, Math.max(43, state.width * .15)),
         depth: range(.4, .82),
         hue: Math.floor(range(0, 3)),
@@ -581,10 +663,11 @@
 
   function drawPlatform(platform, time) {
     const pigment = PALETTE[platform.hue];
-    const x = platform.x * state.width + (state.width / 2 - state.player.x) * platform.depth * .12;
-    const y = platform.y * state.height + (state.height / 2 - state.player.y) * platform.depth * .055 + Math.sin(time * .7 + platform.x * 14) * 1.5;
+    const bounds = platformBounds(platform);
+    const x = bounds.left;
+    const y = platform.y * state.height;
     const w = platform.width;
-    const h = Math.max(9, w * .17);
+    const h = bounds.height;
     ctx.save();
     ctx.globalAlpha = .58;
     ctx.fillStyle = "rgba(6, 18, 17, .72)";
@@ -615,7 +698,8 @@
     ctx.closePath();
     ctx.fillStyle = "#6b9165";
     ctx.fill();
-    ctx.strokeStyle = `rgba(${pigment.rgb}, .46)`;
+    const edgeAlpha = .38 + (Math.sin(time * 1.6 + platform.x * 14) + 1) * .04;
+    ctx.strokeStyle = `rgba(${pigment.rgb}, ${edgeAlpha})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x + w * .12, y - 1);
@@ -758,24 +842,30 @@
   }
 
   function drawPlayer(time) {
-    const { x, y, radius, facing } = state.player;
+    const player = state.player;
+    const { x, y, radius, facing } = player;
     const pigment = PALETTE[state.pigment];
-    const breath = Math.sin(time * 4) * 1.2;
-    const pulse = 1 + Math.sin(time * 3) * .04;
+    const walking = player.animationState === "walk";
+    const jumping = player.animationState === "jump";
+    const stride = Math.sin(time * 13);
+    const breath = jumping ? -1.5 : walking ? Math.abs(stride) * 2.2 : Math.sin(time * 2.8) * 1.2;
+    const tilt = jumping ? Math.max(-.12, Math.min(.13, player.vy / 1800)) : walking ? stride * .035 : 0;
+    const pulse = jumping ? (player.vy < 0 ? 1.05 : .96) : 1 + Math.sin(time * 3) * .025;
+    const tailSway = jumping ? -radius * .27 : Math.sin(time * (walking ? 9 : 2.3)) * radius * (walking ? .22 : .12);
 
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(x, y + breath);
     ctx.scale(facing, 1);
-    ctx.rotate(Math.sin(time * 2.2) * .04);
-    ctx.scale(pulse, pulse);
+    ctx.rotate(tilt);
+    ctx.scale(pulse, jumping && player.vy < 0 ? .96 : 1);
 
     ctx.strokeStyle = pigment.hex;
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(-radius * .72, radius * .28);
-    ctx.bezierCurveTo(-radius * 1.8, radius * .45, -radius * 1.65, -radius * .8, -radius * 2.1, -radius * .62);
-    ctx.bezierCurveTo(-radius * 2.65, -radius * .38, -radius * 2.15, radius * .62, -radius * 1.5, radius * .37);
+    ctx.bezierCurveTo(-radius * 1.8, radius * .45 + tailSway, -radius * 1.65, -radius * .8 + tailSway, -radius * 2.1, -radius * .62 + tailSway);
+    ctx.bezierCurveTo(-radius * 2.65, -radius * .38 + tailSway, -radius * 2.15, radius * .62 + tailSway, -radius * 1.5, radius * .37);
     ctx.stroke();
 
     const bodyGradient = ctx.createRadialGradient(-4, -7, 1, 0, 0, radius * 1.4);
@@ -810,9 +900,10 @@
     ctx.lineWidth = 2;
     for (let i = 0; i < 3; i += 1) {
       const legX = -radius * .46 + i * radius * .47;
+      const step = jumping ? -4 : walking ? Math.sin(time * 13 + i * 1.8) * 3.5 : Math.sin(time * 2.4 + i) * .8;
       ctx.beginPath();
-      ctx.moveTo(legX, radius * .49 + breath);
-      ctx.lineTo(legX - 2, radius * .79 + breath);
+      ctx.moveTo(legX, radius * .49);
+      ctx.lineTo(legX - 2 + step, radius * .79 + step);
       ctx.stroke();
     }
     ctx.restore();
@@ -873,9 +964,14 @@
         event.preventDefault();
         state.keys.add(direction);
       }
+      if (JUMP_KEYS.has(event.code)) {
+        event.preventDefault();
+        if (!event.repeat) state.player.jumpQueued = true;
+      }
       if (event.repeat) return;
       if (event.code === "Space") {
-        event.preventDefault();
+        return;
+      } else if (event.code === "KeyE") {
         shiftPigment(state.pigment + 1);
       } else if (event.code === "Digit1") {
         shiftPigment(0);
@@ -894,16 +990,22 @@
       const direction = MOVE_KEYS[event.code];
       if (direction) state.keys.delete(direction);
     });
-    window.addEventListener("blur", () => state.keys.clear());
+    window.addEventListener("blur", () => {
+      state.keys.clear();
+      state.player.jumpQueued = false;
+    });
     window.addEventListener("resize", resizeCanvas);
 
     document.querySelectorAll("[data-direction]").forEach((button) => {
       const direction = button.dataset.direction;
-      const release = () => state.keys.delete(direction);
+      const release = () => {
+        if (direction !== "up") state.keys.delete(direction);
+      };
       button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
-        state.keys.add(direction);
+        if (direction === "up") state.player.jumpQueued = true;
+        else state.keys.add(direction);
       });
       button.addEventListener("pointerup", release);
       button.addEventListener("pointercancel", release);

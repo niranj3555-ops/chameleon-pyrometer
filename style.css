@@ -318,7 +318,6 @@ h1 span { color: #89958d; font-weight: 350; }
   .dpad button { font-size: 16px; }
   .dpad button[data-direction="up"] { grid-column: 2; grid-row: 1; }
   .dpad button[data-direction="left"] { grid-column: 1; grid-row: 2; }
-  .dpad button[data-direction="down"] { grid-column: 2; grid-row: 2; }
   .dpad button[data-direction="right"] { grid-column: 3; grid-row: 2; }
   .touch-shift { min-width: 112px; height: 48px; color: var(--mint); font-family: Consolas, monospace; font-size: 10px; letter-spacing: .12em; }
   .touch-shift span { padding-left: 10px; font-size: 15px; }
