@@ -37,6 +37,7 @@
     height: 0,
     lastFrame: 0,
     elapsed: 0,
+    visualTime: 0,
     remaining: LEVELS[1].duration,
     level: 1,
     score: 0,
@@ -46,8 +47,10 @@
     player: { x: 0, y: 0, radius: 15, speed: 235, facing: 1 },
     orbs: [],
     particles: [],
+    scene: null,
     keys: new Set(),
     soundOn: false,
+    animationsOn: true,
     audio: null,
   };
 
@@ -62,6 +65,7 @@
     canvas.width = Math.round(bounds.width * pixelRatio);
     canvas.height = Math.round(bounds.height * pixelRatio);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    state.scene = state.width && state.height ? createScene() : null;
 
     if (!state.player.x || !state.player.y) {
       state.player.x = state.width / 2;
@@ -70,7 +74,7 @@
       state.player.x = Math.min(state.width - 22, Math.max(22, state.player.x));
       state.player.y = Math.min(state.height - 22, Math.max(22, state.player.y));
     }
-    draw();
+    draw(state.visualTime);
   }
 
   function setPigment(index) {
@@ -239,42 +243,496 @@
     if (state.remaining <= 0) endRound();
   }
 
-  function drawBackground() {
+  function createScene() {
+    let seed = Math.round(state.width * 31 + state.height * 17 + 947);
+    const seededRandom = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const range = (min, max) => min + (max - min) * seededRandom();
+    const trees = [];
+    const vines = [];
+    const plants = [];
+    const crystals = [];
+    const platforms = [];
+
+    for (let i = 0; i < 14; i += 1) {
+      trees.push({
+        x: range(-.06, 1.06),
+        y: range(.62, 1.08),
+        height: range(state.height * .2, state.height * .38),
+        depth: range(.08, .27),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+    for (let i = 0; i < 12; i += 1) {
+      const left = i % 2 === 0;
+      trees.push({
+        x: left ? range(-.04, .16) : range(.84, 1.04),
+        y: range(.53, 1.1),
+        height: range(state.height * .34, state.height * .65),
+        depth: range(.55, .96),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+
+    for (let i = 0; i < 14; i += 1) {
+      const left = i % 2 === 0;
+      vines.push({
+        x: left ? range(.015, .27) : range(.73, .985),
+        length: range(state.height * .15, state.height * .43),
+        phase: range(0, Math.PI * 2),
+        depth: range(.55, 1),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+
+    for (let i = 0; i < 20; i += 1) {
+      const left = i % 2 === 0;
+      plants.push({
+        x: left ? range(.015, .2) : range(.8, .985),
+        y: range(.7, 1.04),
+        scale: range(.58, 1.22),
+        phase: range(0, Math.PI * 2),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+
+    for (let i = 0; i < 13; i += 1) {
+      const left = i % 2 === 0;
+      crystals.push({
+        x: left ? range(.03, .22) : range(.78, .97),
+        y: range(.4, .94),
+        scale: range(.55, 1.18),
+        phase: range(0, Math.PI * 2),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+
+    for (let i = 0; i < 7; i += 1) {
+      const left = i % 2 === 0;
+      platforms.push({
+        x: left ? range(.06, .3) : range(.7, .94),
+        y: range(.32, .78),
+        width: range(42, Math.max(43, state.width * .15)),
+        depth: range(.4, .82),
+        hue: Math.floor(range(0, 3)),
+      });
+    }
+
+    const motes = Array.from({ length: 44 }, () => ({
+      x: seededRandom(),
+      y: seededRandom(),
+      phase: range(0, Math.PI * 2),
+      speed: range(.25, .9),
+      size: range(.8, 2.2),
+      hue: Math.floor(range(0, 3)),
+    }));
+
+    return {
+      trees,
+      vines,
+      plants,
+      crystals,
+      platforms,
+      kilns: [
+        { x: .095, y: .81, scale: Math.min(1, state.height / 390), hue: 0 },
+        { x: .905, y: .79, scale: Math.min(1, state.height / 390), hue: 2 },
+      ],
+      motes,
+    };
+  }
+
+  function drawBackground(time) {
     const { width, height } = state;
-    ctx.fillStyle = "#111917";
+    const panX = (width * .5 - state.player.x) * .035;
+    const panY = (height * .5 - state.player.y) * .025;
+    ctx.fillStyle = "#10221d";
     ctx.fillRect(0, 0, width, height);
 
-    const glow = ctx.createRadialGradient(width * .5, height * .48, 10, width * .5, height * .48, Math.max(width, height) * .68);
-    glow.addColorStop(0, "rgba(54, 91, 67, .20)");
-    glow.addColorStop(1, "rgba(17, 25, 23, 0)");
-    ctx.fillStyle = glow;
+    const canopyGlow = ctx.createRadialGradient(width * .5, height * .17, 4, width * .5, height * .17, height * .95);
+    canopyGlow.addColorStop(0, "rgba(160, 235, 129, .18)");
+    canopyGlow.addColorStop(.28, "rgba(43, 142, 104, .16)");
+    canopyGlow.addColorStop(.65, "rgba(72, 81, 148, .11)");
+    canopyGlow.addColorStop(1, "rgba(15, 25, 30, 0)");
+    ctx.fillStyle = canopyGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    const floorGlow = ctx.createRadialGradient(width * .5, height * .78, 4, width * .5, height * .78, width * .72);
+    floorGlow.addColorStop(0, "rgba(89, 150, 88, .18)");
+    floorGlow.addColorStop(.52, "rgba(32, 96, 70, .12)");
+    floorGlow.addColorStop(1, "rgba(8, 20, 17, 0)");
+    ctx.fillStyle = floorGlow;
     ctx.fillRect(0, 0, width, height);
 
     ctx.save();
-    ctx.strokeStyle = "rgba(195, 220, 199, .035)";
-    ctx.lineWidth = 1;
-    const spacing = 42;
-    for (let x = spacing; x < width; x += spacing) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = spacing; y < height; y += spacing) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    ctx.save();
-    ctx.setLineDash([2, 8]);
-    ctx.strokeStyle = "rgba(194, 221, 198, .09)";
+    ctx.translate(panX, panY);
+    const sway = Math.sin(time * .22) * width * .012;
+    ctx.fillStyle = "rgba(7, 23, 19, .40)";
     ctx.beginPath();
-    ctx.ellipse(width / 2, height / 2, width * .35, height * .34, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, height * .19);
+    ctx.bezierCurveTo(width * .23 + sway, height * .1, width * .28, height * .47, width * .51, height * .31);
+    ctx.bezierCurveTo(width * .73, height * .14, width * .79 - sway, height * .43, width, height * .2);
+    ctx.lineTo(width, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(28, 73, 52, .34)";
+    ctx.beginPath();
+    ctx.moveTo(0, height * .48);
+    ctx.bezierCurveTo(width * .16 - sway, height * .31, width * .31, height * .54, width * .48, height * .42);
+    ctx.bezierCurveTo(width * .68, height * .28, width * .8 + sway, height * .56, width, height * .38);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    const groundGradient = ctx.createLinearGradient(0, height * .53, 0, height);
+    groundGradient.addColorStop(0, "rgba(25, 82, 61, .10)");
+    groundGradient.addColorStop(.5, "rgba(18, 62, 49, .24)");
+    groundGradient.addColorStop(1, "rgba(7, 24, 21, .71)");
+    ctx.fillStyle = groundGradient;
+    ctx.fillRect(0, height * .53, width, height * .47);
+
+    ctx.save();
+    ctx.translate(sway * .35, 0);
+    ctx.strokeStyle = "rgba(126, 201, 129, .12)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(width * .5, height * .69, width * .3, height * .27, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(195, 133, 255, .09)";
+    ctx.beginPath();
+    ctx.ellipse(width * .5, height * .69, width * .22, height * .19, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+    ctx.restore();
+
+    for (const light of [
+      { x: width * .16, y: height * .48, color: "167, 243, 199" },
+      { x: width * .84, y: height * .58, color: "201, 167, 255" },
+      { x: width * .51, y: height * .92, color: "255, 142, 120" },
+    ]) {
+      const radius = Math.max(width, height) * .23;
+      const glow = ctx.createRadialGradient(light.x, light.y, 0, light.x, light.y, radius);
+      glow.addColorStop(0, `rgba(${light.color}, .085)`);
+      glow.addColorStop(1, `rgba(${light.color}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(light.x - radius, light.y - radius, radius * 2, radius * 2);
+    }
+  }
+
+  function drawTree(tree, time) {
+    const { width, height } = state;
+    const pigment = PALETTE[tree.hue];
+    const parallax = (width / 2 - state.player.x) * tree.depth * .08;
+    const sway = Math.sin(time * .55 + tree.x * 17) * tree.depth * 5;
+    const x = tree.x * width + parallax;
+    const y = tree.y * height + (height / 2 - state.player.y) * tree.depth * .045;
+    const trunkWidth = Math.max(8, tree.height * .11);
+    const canopyY = -tree.height;
+
+    ctx.save();
+    ctx.globalAlpha = .24 + tree.depth * .48;
+    ctx.translate(x, y);
+    ctx.fillStyle = "#172f27";
+    ctx.beginPath();
+    ctx.moveTo(-trunkWidth * .5, 0);
+    ctx.quadraticCurveTo(-trunkWidth * .1, -tree.height * .52, sway, canopyY);
+    ctx.lineTo(trunkWidth + sway, canopyY + tree.height * .03);
+    ctx.quadraticCurveTo(trunkWidth * .55, -tree.height * .37, trunkWidth * .75, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(${pigment.rgb}, ${.12 + tree.depth * .15})`;
+    ctx.lineWidth = Math.max(1, trunkWidth * .07);
+    ctx.beginPath();
+    ctx.moveTo(0, -tree.height * .08);
+    ctx.quadraticCurveTo(sway, -tree.height * .58, sway, canopyY + tree.height * .14);
+    ctx.stroke();
+
+    const crownRadius = tree.height * .2;
+    const clusters = [
+      [-crownRadius * .55, canopyY + crownRadius * .85, 1.08],
+      [crownRadius * .5, canopyY + crownRadius * .68, 1.1],
+      [0, canopyY + crownRadius * .08, 1.15],
+      [-crownRadius * .06, canopyY + crownRadius * 1.02, 1.16],
+    ];
+    for (let i = 0; i < clusters.length; i += 1) {
+      const [cx, cy, scale] = clusters[i];
+      const shade = i % 2 === 0 ? pigment.hex : "#57b879";
+      ctx.fillStyle = shade;
+      ctx.globalAlpha = .13 + tree.depth * .19;
+      ctx.beginPath();
+      ctx.ellipse(cx + sway * .5, cy, crownRadius * scale, crownRadius * .78 * scale, (i - 1) * .13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawVine(vine, time) {
+    const pigment = PALETTE[vine.hue];
+    const x = vine.x * state.width + (state.width / 2 - state.player.x) * vine.depth * .1;
+    const sway = Math.sin(time * .8 + vine.phase) * 13 * vine.depth;
+    const length = vine.length;
+    ctx.save();
+    ctx.globalAlpha = .35 + vine.depth * .38;
+    ctx.strokeStyle = "#438357";
+    ctx.lineWidth = 2.2 * vine.depth;
+    ctx.beginPath();
+    ctx.moveTo(x, -5);
+    ctx.bezierCurveTo(x + sway, length * .35, x - sway * .7, length * .65, x + sway, length);
+    ctx.stroke();
+
+    for (let i = 1; i <= 4; i += 1) {
+      const leafY = length * i / 5;
+      const leafX = x + sway * Math.sin(i / 5 * Math.PI);
+      const side = i % 2 ? 1 : -1;
+      ctx.fillStyle = i % 2 ? "#65b874" : pigment.hex;
+      ctx.beginPath();
+      ctx.ellipse(leafX + side * 8, leafY, 8 * vine.depth, 3.2 * vine.depth, side * .45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawGlowPlant(plant, time) {
+    const pigment = PALETTE[plant.hue];
+    const x = plant.x * state.width + (state.width / 2 - state.player.x) * .12;
+    const y = plant.y * state.height + (state.height / 2 - state.player.y) * .035;
+    const scale = plant.scale;
+    const pulse = .72 + (Math.sin(time * 2.2 + plant.phase) + 1) * .18;
+    const stemHeight = 24 * scale;
+    const radius = 4.5 * scale;
+    const glow = ctx.createRadialGradient(x, y - stemHeight, 0, x, y - stemHeight, 32 * scale);
+    glow.addColorStop(0, `rgba(${pigment.rgb}, ${.36 * pulse})`);
+    glow.addColorStop(1, `rgba(${pigment.rgb}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y - stemHeight, 32 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#4e9e6d";
+    ctx.lineWidth = 1.8 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x - 3 * scale, y - stemHeight * .55, x, y - stemHeight);
+    ctx.stroke();
+    ctx.fillStyle = "#65b979";
+    ctx.beginPath();
+    ctx.ellipse(x - 7 * scale, y - 10 * scale, 8 * scale, 3 * scale, -.35, 0, Math.PI * 2);
+    ctx.ellipse(x + 7 * scale, y - 16 * scale, 8 * scale, 3 * scale, .35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pigment.hex;
+    ctx.beginPath();
+    ctx.arc(x, y - stemHeight, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.82)";
+    ctx.beginPath();
+    ctx.arc(x - radius * .3, y - stemHeight - radius * .25, radius * .25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawCrystal(crystal, time) {
+    const pigment = PALETTE[crystal.hue];
+    const x = crystal.x * state.width + (state.width / 2 - state.player.x) * .17;
+    const y = crystal.y * state.height + (state.height / 2 - state.player.y) * .045;
+    const scale = crystal.scale;
+    const height = 28 * scale;
+    const width = 13 * scale;
+    const bob = Math.sin(time * 1.5 + crystal.phase) * 2;
+    const glow = ctx.createRadialGradient(x, y + bob - height * .45, 0, x, y + bob - height * .45, height * 1.8);
+    glow.addColorStop(0, `rgba(${pigment.rgb}, .28)`);
+    glow.addColorStop(1, `rgba(${pigment.rgb}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y + bob - height * .45, height * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.beginPath();
+    ctx.moveTo(0, -height);
+    ctx.lineTo(width * .68, -height * .45);
+    ctx.lineTo(width * .48, 0);
+    ctx.lineTo(-width * .5, 0);
+    ctx.lineTo(-width * .72, -height * .5);
+    ctx.closePath();
+    const crystalFill = ctx.createLinearGradient(-width, -height, width, 0);
+    crystalFill.addColorStop(0, `rgba(${pigment.rgb}, .35)`);
+    crystalFill.addColorStop(.48, pigment.hex);
+    crystalFill.addColorStop(1, "rgba(241,255,246,.76)");
+    ctx.fillStyle = crystalFill;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${pigment.rgb}, .9)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -height);
+    ctx.lineTo(0, -height * .08);
+    ctx.lineTo(width * .48, 0);
+    ctx.moveTo(0, -height * .08);
+    ctx.lineTo(-width * .5, 0);
+    ctx.strokeStyle = "rgba(255,255,255,.55)";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlatform(platform, time) {
+    const pigment = PALETTE[platform.hue];
+    const x = platform.x * state.width + (state.width / 2 - state.player.x) * platform.depth * .12;
+    const y = platform.y * state.height + (state.height / 2 - state.player.y) * platform.depth * .055 + Math.sin(time * .7 + platform.x * 14) * 1.5;
+    const w = platform.width;
+    const h = Math.max(9, w * .17);
+    ctx.save();
+    ctx.globalAlpha = .58;
+    ctx.fillStyle = "rgba(6, 18, 17, .72)";
+    ctx.beginPath();
+    ctx.ellipse(x + w * .5, y + h * 1.2, w * .64, h * .65, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w * .18, y - h * .55);
+    ctx.lineTo(x + w, y - h * .55);
+    ctx.lineTo(x + w * .84, y);
+    ctx.lineTo(x + w * .75, y + h);
+    ctx.lineTo(x + w * .12, y + h * .9);
+    ctx.closePath();
+    const stone = ctx.createLinearGradient(x, y - h, x, y + h);
+    stone.addColorStop(0, "#526b57");
+    stone.addColorStop(.4, "#314b42");
+    stone.addColorStop(1, "#182e2a");
+    ctx.fillStyle = stone;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(x + w * .18, y - h * .55);
+    ctx.lineTo(x + w, y - h * .55);
+    ctx.lineTo(x + w * .84, y);
+    ctx.lineTo(x, y);
+    ctx.closePath();
+    ctx.fillStyle = "#6b9165";
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${pigment.rgb}, .46)`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + w * .12, y - 1);
+    ctx.lineTo(x + w * .82, y - 1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawKiln(kiln, time) {
+    const pigment = PALETTE[kiln.hue];
+    const x = kiln.x * state.width + (state.width / 2 - state.player.x) * .08;
+    const y = kiln.y * state.height + (state.height / 2 - state.player.y) * .025;
+    const scale = kiln.scale;
+    const w = 43 * scale;
+    const h = 68 * scale;
+    const sway = Math.sin(time * 3 + kiln.x * 10) * 2 * scale;
+    const glow = ctx.createRadialGradient(x, y - h * .42, 0, x, y - h * .42, 53 * scale);
+    glow.addColorStop(0, `rgba(${pigment.rgb}, .25)`);
+    glow.addColorStop(1, `rgba(${pigment.rgb}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y - h * .42, 53 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#243d36";
+    ctx.beginPath();
+    ctx.moveTo(-w * .56, 0);
+    ctx.lineTo(-w * .47, -h * .72);
+    ctx.lineTo(-w * .26, -h);
+    ctx.lineTo(w * .3, -h);
+    ctx.lineTo(w * .49, -h * .71);
+    ctx.lineTo(w * .58, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(193, 223, 165, .24)";
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke();
+
+    ctx.fillStyle = "#10221d";
+    ctx.beginPath();
+    ctx.moveTo(-w * .29, 0);
+    ctx.lineTo(-w * .29, -h * .3);
+    ctx.quadraticCurveTo(-w * .29, -h * .51, 0, -h * .51);
+    ctx.quadraticCurveTo(w * .29, -h * .51, w * .29, -h * .3);
+    ctx.lineTo(w * .29, 0);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${pigment.rgb}, .58)`;
+    ctx.lineWidth = 1.4 * scale;
+    ctx.beginPath();
+    ctx.arc(0, -h * .26, w * .2, Math.PI, 0);
+    ctx.stroke();
+
+    ctx.fillStyle = pigment.hex;
+    ctx.beginPath();
+    ctx.moveTo(0, -h * .1);
+    ctx.bezierCurveTo(-w * .25, -h * .29, w * .03 + sway, -h * .39, 0, -h * .66);
+    ctx.bezierCurveTo(w * .28, -h * .39, w * .24, -h * .25, 0, -h * .1);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,245,190,.9)";
+    ctx.beginPath();
+    ctx.ellipse(sway * .25, -h * .29, w * .075, h * .13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#53705a";
+    for (let i = 0; i < 3; i += 1) {
+      const brickY = -h * (.72 - i * .17);
+      ctx.fillRect(-w * .43, brickY, w * .18, h * .075);
+      ctx.fillRect(w * .25, brickY - h * .04, w * .16, h * .075);
+    }
+    ctx.restore();
+  }
+
+  function drawAmbientParticles(time) {
+    if (!state.scene) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const mote of state.scene.motes) {
+      const drift = Math.sin(time * mote.speed + mote.phase);
+      const x = mote.x * state.width + drift * 13 + (state.width / 2 - state.player.x) * .025;
+      const y = ((mote.y * state.height - time * mote.speed * 8) % state.height + state.height) % state.height;
+      const alpha = .22 + (Math.sin(time * 1.8 + mote.phase) + 1) * .28;
+      const pigment = PALETTE[mote.hue];
+      ctx.fillStyle = `rgba(${pigment.rgb}, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x, y, mote.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawJungle(time) {
+    if (!state.scene) return;
+    const byDepth = (a, b) => a.depth - b.depth;
+    for (const tree of state.scene.trees.filter((item) => item.depth < .3).sort(byDepth)) {
+      drawTree(tree, time);
+    }
+    for (const vine of state.scene.vines.filter((item) => item.depth < .73)) {
+      drawVine(vine, time);
+    }
+    for (const platform of state.scene.platforms.filter((item) => item.depth < .62)) {
+      drawPlatform(platform, time);
+    }
+    for (const crystal of state.scene.crystals) drawCrystal(crystal, time);
+    for (const kiln of state.scene.kilns) drawKiln(kiln, time);
+    for (const plant of state.scene.plants) drawGlowPlant(plant, time);
+    for (const platform of state.scene.platforms.filter((item) => item.depth >= .62)) {
+      drawPlatform(platform, time);
+    }
+    for (const vine of state.scene.vines.filter((item) => item.depth >= .73)) {
+      drawVine(vine, time);
+    }
+    for (const tree of state.scene.trees.filter((item) => item.depth >= .3).sort(byDepth)) {
+      drawTree(tree, time);
+    }
+    drawAmbientParticles(time);
   }
 
   function drawOrb(orb, time) {
@@ -372,10 +830,10 @@
     ctx.globalAlpha = 1;
   }
 
-  function draw() {
+  function draw(time) {
     if (!state.width || !state.height) return;
-    const time = state.elapsed;
-    drawBackground();
+    drawBackground(time);
+    drawJungle(time);
     for (const orb of state.orbs) drawOrb(orb, time);
     drawParticles();
     drawPlayer(time);
@@ -384,8 +842,9 @@
   function frame(timestamp) {
     const delta = Math.min((timestamp - state.lastFrame) / 1000, .05);
     state.lastFrame = timestamp;
+    state.visualTime = state.animationsOn ? timestamp / 1000 : 0;
     if (state.mode === "playing") update(delta);
-    draw();
+    draw(state.visualTime);
     window.requestAnimationFrame(frame);
   }
 
@@ -471,6 +930,7 @@
     document.querySelector("#motion-toggle").addEventListener("click", (event) => {
       const toggle = event.currentTarget;
       const enabled = toggle.getAttribute("aria-pressed") !== "true";
+      state.animationsOn = enabled;
       toggle.setAttribute("aria-pressed", String(enabled));
       toggle.classList.toggle("is-on", enabled);
       toggle.querySelector("b").textContent = enabled ? "ON" : "OFF";
