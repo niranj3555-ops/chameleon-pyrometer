@@ -7,17 +7,19 @@
     { name: "GREEN", hex: "#7dff9f", rgb: "125, 255, 159" },
   ];
   const LEVELS = {
-    1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05 },
-    2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82 },
-    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62 },
+    1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05, networkCount: 1 },
+    2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82, networkCount: 2 },
+    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62, networkCount: 3 },
   };
   const MOVE_KEYS = {
     ArrowLeft: "left", KeyA: "left",
     ArrowRight: "right", KeyD: "right",
   };
-  const JUMP_KEYS = new Set(["ArrowUp", "KeyW", "Space"]);
+  const JUMP_KEYS = new Set(["ArrowUp", "Space"]);
   const GRAVITY = 1400;
   const ATTUNE_RANGE = 52;
+  const KILN_RANGE = 70;
+  const SAFE_TEMPERATURE = { min: 45, max: 68 };
 
   const canvas = document.querySelector("#game-canvas");
   const ctx = canvas.getContext("2d");
@@ -29,6 +31,7 @@
   const pigmentDot = document.querySelector("#pigment-dot");
   const pigmentName = document.querySelector("#pigment-name");
   const networkCount = document.querySelector("#network-count");
+  const kilnHud = document.querySelector("#kiln-hud");
   const interactionPrompt = document.querySelector("#interaction-prompt");
   const gameFeedback = document.querySelector("#game-feedback");
   const soundToggle = document.querySelector("#sound-toggle");
@@ -89,6 +92,17 @@
         network.activated = Boolean(previousScene.networks[index] && previousScene.networks[index].activated);
         network.activatedAt = previousScene.networks[index] ? previousScene.networks[index].activatedAt : 0;
       });
+      if (previousScene.level === state.level) {
+        state.scene.kilns.forEach((kiln, index) => {
+          const previousKiln = previousScene.kilns[index];
+          if (!previousKiln) return;
+          kiln.temperature = previousKiln.temperature;
+          kiln.health = previousKiln.health;
+          kiln.status = previousKiln.status;
+          kiln.damageClock = previousKiln.damageClock;
+          kiln.damageFlash = previousKiln.damageFlash;
+        });
+      }
     }
 
     if (!state.player.x || !state.player.y) {
@@ -99,6 +113,7 @@
       state.player.x = Math.min(state.width - edgePadding, Math.max(edgePadding, state.player.x));
       state.player.y = Math.min(state.height - state.player.halfHeight, Math.max(state.player.halfHeight, state.player.y));
     }
+    if (state.mode === "playing") buildKilnHud();
     draw(state.visualTime);
   }
 
@@ -137,12 +152,20 @@
         network.activated = false;
         network.activatedAt = 0;
       });
+      state.scene.kilns.forEach((kiln) => {
+        kiln.temperature = kiln.initialTemperature;
+        kiln.health = 100;
+        kiln.status = "safe";
+        kiln.damageClock = 0;
+        kiln.damageFlash = 0;
+      });
     }
     interactionPrompt.hidden = true;
     gameFeedback.hidden = true;
     window.clearTimeout(feedbackTimer);
     state.keys.clear();
     setPigment(0);
+    buildKilnHud();
     updateHud();
     for (let i = 0; i < 7; i += 1) spawnOrb();
   }
@@ -173,12 +196,16 @@
     state.lastFrame = performance.now();
   }
 
-  function endRound() {
+  function endRound(success, reason) {
     state.mode = "finished";
     interactionPrompt.hidden = true;
-    document.querySelector("#message-eyebrow").textContent = `LEVEL ${String(state.level).padStart(2, "0")} COMPLETE`;
-    document.querySelector("#message-title").textContent = state.score > 150 ? "Color genius." : "Lovely work.";
-    document.querySelector("#message-copy").textContent = `You collected ${state.score} pigment${state.score === 1 ? "" : "s"} and found a ${state.streak > 2 ? "lovely" : "little"} streak.`;
+    document.querySelector("#message-eyebrow").textContent = success
+      ? `LEVEL ${String(state.level).padStart(2, "0")} COMPLETE`
+      : "PYROMETER WARNING / RUN ENDED";
+    document.querySelector("#message-title").textContent = success
+      ? state.score > 150 ? "Color genius." : "Lovely work."
+      : "The glow went out.";
+    document.querySelector("#message-copy").textContent = `${reason} You collected ${state.score} pigment${state.score === 1 ? "" : "s"}.`;
     gameMessage.hidden = false;
   }
 
@@ -187,7 +214,74 @@
     timeValue.textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
     streakValue.textContent = String(state.streak);
     const activeNetworks = state.scene ? state.scene.networks.filter((network) => network.activated).length : 0;
-    networkCount.textContent = `${activeNetworks}/3`;
+    const totalNetworks = state.scene ? state.scene.networks.length : LEVELS[state.level].networkCount;
+    networkCount.textContent = `${activeNetworks}/${totalNetworks}`;
+    updateKilnHud();
+  }
+
+  function buildKilnHud() {
+    kilnHud.replaceChildren();
+    if (!state.scene) return;
+
+    state.scene.kilns.forEach((kiln, index) => {
+      const card = document.createElement("div");
+      card.className = "kiln-card";
+      card.dataset.status = "safe";
+      card.setAttribute("role", "group");
+
+      const heading = document.createElement("div");
+      heading.className = "kiln-card-heading";
+      const name = document.createElement("span");
+      name.textContent = `KILN ${index + 1} · ${PALETTE[kiln.hue].name}`;
+      const temperature = document.createElement("b");
+      temperature.className = "kiln-temperature";
+      temperature.id = `kiln-temperature-${index}`;
+      heading.append(name, temperature);
+
+      const temperatureTrack = document.createElement("div");
+      temperatureTrack.className = "kiln-meter temperature-track";
+      const temperatureFill = document.createElement("span");
+      temperatureFill.className = "kiln-meter-fill";
+      temperatureFill.id = `kiln-temperature-fill-${index}`;
+      temperatureTrack.append(temperatureFill);
+
+      const healthRow = document.createElement("div");
+      healthRow.className = "core-health-row";
+      const healthLabel = document.createElement("span");
+      healthLabel.textContent = "CORE";
+      const condition = document.createElement("b");
+      condition.className = "kiln-condition";
+      condition.id = `kiln-condition-${index}`;
+      healthRow.append(healthLabel, condition);
+
+      const healthTrack = document.createElement("div");
+      healthTrack.className = "kiln-meter health-track";
+      const healthFill = document.createElement("span");
+      healthFill.className = "kiln-meter-fill";
+      healthFill.id = `kiln-health-fill-${index}`;
+      healthTrack.append(healthFill);
+
+      card.append(heading, temperatureTrack, healthRow, healthTrack);
+      kilnHud.append(card);
+    });
+    updateKilnHud();
+  }
+
+  function updateKilnHud() {
+    if (!state.scene) return;
+    state.scene.kilns.forEach((kiln, index) => {
+      const card = kilnHud.children[index];
+      if (!card) return;
+
+      const temperature = Math.round(kiln.temperature);
+      const health = Math.round(kiln.health);
+      card.dataset.status = kiln.status;
+      card.setAttribute("aria-label", `Kiln ${index + 1}, ${temperature} degrees Celsius, ${kiln.status}, core health ${health} percent`);
+      card.querySelector(".kiln-temperature").textContent = `${temperature}°C`;
+      card.querySelector(".kiln-condition").textContent = kiln.status.toUpperCase();
+      card.querySelector(".temperature-track .kiln-meter-fill").style.width = `${Math.max(0, Math.min(100, kiln.temperature))}%`;
+      card.querySelector(".health-track .kiln-meter-fill").style.width = `${health}%`;
+    });
   }
 
   function showFeedback(message, kind) {
@@ -272,6 +366,63 @@
     };
   }
 
+  function nearestKiln() {
+    if (!state.scene || !state.scene.kilns.length) return null;
+    let nearest = null;
+    state.scene.kilns.forEach((kiln, index) => {
+      const x = kiln.x * state.width;
+      const y = kiln.y * state.height - kiln.scale * 14;
+      const distance = Math.hypot(state.player.x - x, state.player.y - y);
+      if (!nearest || distance < nearest.distance) nearest = { kiln, index, distance, x, y };
+    });
+    return nearest;
+  }
+
+  function updateKilns(delta) {
+    const nearby = nearestKiln();
+    for (let index = 0; index < state.scene.kilns.length; index += 1) {
+      const kiln = state.scene.kilns[index];
+      const isNearby = nearby && nearby.index === index && nearby.distance <= KILN_RANGE;
+      const wasStatus = kiln.status;
+      const drift = .55 + state.level * .28 + kiln.networkIndex * .12;
+      const heat = isNearby && state.keys.has("heat") ? 25 : 0;
+      const cooling = isNearby && state.keys.has("cool") ? 28 : 0;
+      kiln.temperature = Math.max(-5, Math.min(105, kiln.temperature + (drift + heat - cooling) * delta));
+
+      if (kiln.temperature < SAFE_TEMPERATURE.min) kiln.status = "cold";
+      else if (kiln.temperature > SAFE_TEMPERATURE.max) kiln.status = "overheated";
+      else kiln.status = "safe";
+
+      if (kiln.status === "safe") {
+        kiln.health = Math.min(100, kiln.health + 1.5 * delta);
+        kiln.damageClock = 0;
+      } else {
+        const excess = kiln.status === "cold"
+          ? SAFE_TEMPERATURE.min - kiln.temperature
+          : kiln.temperature - SAFE_TEMPERATURE.max;
+        kiln.health = Math.max(0, kiln.health - (3 + excess * .12) * delta);
+        kiln.damageFlash = .3;
+        kiln.damageClock += delta;
+        if (kiln.damageClock >= .55) {
+          kiln.damageClock = 0;
+          createBurst(kiln.x * state.width, kiln.y * state.height - 42 * kiln.scale, kiln.hue, 4);
+        }
+      }
+
+      kiln.damageFlash = Math.max(0, kiln.damageFlash - delta);
+      if (kiln.status !== wasStatus) {
+        const message = kiln.status === "safe"
+          ? `KILN ${index + 1} STABLE`
+          : `KILN ${index + 1} ${kiln.status.toUpperCase()} • HOLD ${kiln.status === "cold" ? "W" : "S"}`;
+        showFeedback(message, kiln.status === "safe" ? "success" : "warning");
+      }
+      if (kiln.health <= 0 || kiln.temperature <= 0 || kiln.temperature >= 100) {
+        return `KILN ${index + 1} ${kiln.status.toUpperCase()} • CRYSTAL CORE FAILED`;
+      }
+    }
+    return null;
+  }
+
   function movePlayer(delta) {
     const player = state.player;
     const horizontal = Number(state.keys.has("right")) - Number(state.keys.has("left"));
@@ -350,6 +501,7 @@
     }
 
     movePlayer(delta);
+    const kilnFailure = updateKilns(delta);
     updateInteractionPrompt();
     for (let i = state.orbs.length - 1; i >= 0; i -= 1) {
       const orb = state.orbs[i];
@@ -369,7 +521,21 @@
     }
 
     updateHud();
-    if (state.remaining <= 0) endRound();
+    if (kilnFailure) {
+      endRound(false, kilnFailure);
+      return;
+    }
+    if (state.remaining <= 0) {
+      const circuitsReady = state.scene.networks.every((network) => network.activated);
+      const coresStable = state.scene.kilns.every((kiln) => kiln.health > 0 && kiln.status === "safe");
+      const success = circuitsReady && coresStable;
+      const reason = success
+        ? "Every color circuit is attuned and every crystal core is stable."
+        : !circuitsReady
+          ? "The level ended before every matching network was awakened."
+          : "A crystal core did not remain in the safe temperature range.";
+      endRound(success, reason);
+    }
   }
 
   function createScene() {
@@ -418,16 +584,47 @@
       });
     }
 
-    const networkLanes = [.79, .84, .74];
-    const networks = PALETTE.map((_, hue) => ({
-      hue,
-      activated: false,
-      activatedAt: 0,
-      points: Array.from({ length: 5 }, (_, i) => ({
-        x: .12 + i * .19,
-        y: networkLanes[hue] + Math.sin(i * 1.4 + hue) * .018,
-      })),
-    }));
+    const level = LEVELS[state.level];
+    const centers = level.networkCount === 1
+      ? [.5]
+      : level.networkCount === 2 ? [.29, .71] : [.18, .5, .82];
+    const networks = centers.map((centerX, hue) => {
+      const complexity = 3 + state.level * 2;
+      const centerY = .77 + (hue % 2) * .045;
+      const spread = level.networkCount === 1 ? .35 : level.networkCount === 2 ? .23 : .16;
+      const points = Array.from({ length: complexity }, (_, i) => {
+        const progress = i / (complexity - 1);
+        return {
+          x: centerX + (progress - .5) * spread,
+          y: centerY + Math.sin(i * 1.45 + hue) * (.018 + state.level * .004),
+        };
+      });
+      return {
+        hue,
+        networkIndex: hue,
+        centerX,
+        coreIndex: Math.floor(points.length / 2),
+        activated: false,
+        activatedAt: 0,
+        points,
+      };
+    });
+    const kilns = networks.map((network, index) => {
+      const initialTemperature = [56, 59, 53][network.hue];
+      return {
+        x: network.centerX,
+        y: .92,
+        scale: Math.min(1, state.height / 390) * (level.networkCount === 3 ? .85 : 1),
+        hue: network.hue,
+        networkIndex: index,
+        initialTemperature,
+        temperature: initialTemperature,
+        health: 100,
+        status: "safe",
+        damageClock: 0,
+        damageFlash: 0,
+      };
+    });
 
     for (let i = 0; i < 20; i += 1) {
       const left = i % 2 === 0;
@@ -472,16 +669,14 @@
     }));
 
     return {
+      level: state.level,
       trees,
       vines,
       plants,
       crystals,
       platforms,
       networks,
-      kilns: [
-        { x: .095, y: .81, scale: Math.min(1, state.height / 390), hue: 0 },
-        { x: .905, y: .79, scale: Math.min(1, state.height / 390), hue: 2 },
-      ],
+      kilns,
       motes,
     };
   }
@@ -692,7 +887,7 @@
       ctx.fill();
     }
 
-    const core = network.points[2];
+    const core = network.points[network.coreIndex];
     const coreX = core.x * state.width;
     const coreY = core.y * state.height;
     if (transition < 1) {
@@ -710,6 +905,33 @@
       ctx.beginPath();
       ctx.arc(coreX, coreY, 5 + transition * activePulse * 2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    const kiln = state.scene.kilns[network.networkIndex];
+    if (kiln) {
+      const linkStartY = coreY + 9;
+      const linkEndY = kiln.y * state.height - (111 * kiln.scale);
+      ctx.globalAlpha = .12 + transition * .58;
+      ctx.strokeStyle = pigment.hex;
+      ctx.lineWidth = network.activated ? 1.5 : 1;
+      ctx.setLineDash([3, 5]);
+      ctx.lineDashOffset = -time * (network.activated ? 24 : 5);
+      ctx.beginPath();
+      ctx.moveTo(coreX, linkStartY);
+      ctx.lineTo(kiln.x * state.width, linkEndY);
+      ctx.stroke();
+      if (network.activated) {
+        const flow = (time * .65) % 1;
+        const flowY = linkStartY + (linkEndY - linkStartY) * flow;
+        ctx.setLineDash([]);
+        ctx.globalAlpha = .65 + Math.sin(time * 10) * .25;
+        ctx.fillStyle = pigment.hex;
+        ctx.shadowColor = pigment.hex;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(coreX + (kiln.x * state.width - coreX) * flow, flowY, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -740,7 +962,7 @@
 
     for (const network of state.scene.networks) {
       if (network.activated) continue;
-      const core = network.points[2];
+      const core = network.points[network.coreIndex];
       const x = core.x * state.width;
       const y = core.y * state.height;
       const distance = Math.hypot(player.x - x, player.y - y);
@@ -923,15 +1145,18 @@
 
   function drawKiln(kiln, time) {
     const pigment = PALETTE[kiln.hue];
-    const x = kiln.x * state.width + (state.width / 2 - state.player.x) * .08;
-    const y = kiln.y * state.height + (state.height / 2 - state.player.y) * .025;
+    const x = kiln.x * state.width;
+    const y = kiln.y * state.height;
     const scale = kiln.scale;
     const w = 43 * scale;
     const h = 68 * scale;
     const sway = Math.sin(time * 3 + kiln.x * 10) * 2 * scale;
-    const glow = ctx.createRadialGradient(x, y - h * .42, 0, x, y - h * .42, 53 * scale);
-    glow.addColorStop(0, `rgba(${pigment.rgb}, .25)`);
-    glow.addColorStop(1, `rgba(${pigment.rgb}, 0)`);
+    const thermalColor = kiln.status === "cold" ? "#66b8ff" : kiln.status === "overheated" ? "#ff647c" : pigment.hex;
+    const thermalRgb = kiln.status === "cold" ? "102, 184, 255" : kiln.status === "overheated" ? "255, 100, 124" : pigment.rgb;
+    const flamePulse = .8 + (Math.sin(time * 4 + kiln.networkIndex) + 1) * .18;
+    const glow = ctx.createRadialGradient(x, y - h * .42, 0, x, y - h * .42, 58 * scale);
+    glow.addColorStop(0, `rgba(${thermalRgb}, ${.22 + flamePulse * .12})`);
+    glow.addColorStop(1, `rgba(${thermalRgb}, 0)`);
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(x, y - h * .42, 53 * scale, 0, Math.PI * 2);
@@ -961,21 +1186,21 @@
     ctx.quadraticCurveTo(w * .29, -h * .51, w * .29, -h * .3);
     ctx.lineTo(w * .29, 0);
     ctx.fill();
-    ctx.strokeStyle = `rgba(${pigment.rgb}, .58)`;
+    ctx.strokeStyle = `rgba(${thermalRgb}, .7)`;
     ctx.lineWidth = 1.4 * scale;
     ctx.beginPath();
     ctx.arc(0, -h * .26, w * .2, Math.PI, 0);
     ctx.stroke();
 
-    ctx.fillStyle = pigment.hex;
+    ctx.fillStyle = thermalColor;
     ctx.beginPath();
     ctx.moveTo(0, -h * .1);
     ctx.bezierCurveTo(-w * .25, -h * .29, w * .03 + sway, -h * .39, 0, -h * .66);
     ctx.bezierCurveTo(w * .28, -h * .39, w * .24, -h * .25, 0, -h * .1);
     ctx.fill();
-    ctx.fillStyle = "rgba(255,245,190,.9)";
+    ctx.fillStyle = kiln.status === "cold" ? "rgba(190,235,255,.9)" : "rgba(255,245,190,.9)";
     ctx.beginPath();
-    ctx.ellipse(sway * .25, -h * .29, w * .075, h * .13, 0, 0, Math.PI * 2);
+    ctx.ellipse(sway * .25, -h * .29, w * .075, h * .13 * flamePulse, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#53705a";
@@ -984,6 +1209,101 @@
       ctx.fillRect(-w * .43, brickY, w * .18, h * .075);
       ctx.fillRect(w * .25, brickY - h * .04, w * .16, h * .075);
     }
+    ctx.restore();
+
+    drawKilnCore(kiln, x, y - h - 18 * scale, time);
+    if (kiln.status !== "safe") {
+      ctx.save();
+      ctx.fillStyle = thermalColor;
+      ctx.shadowColor = thermalColor;
+      ctx.shadowBlur = 10;
+      ctx.font = `bold ${12 * scale}px Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.fillText("!", x, y - h - 40 * scale);
+      ctx.restore();
+    }
+  }
+
+  function drawKilnCore(kiln, x, y, time) {
+    const pigment = PALETTE[kiln.hue];
+    const health = Math.max(0, kiln.health / 100);
+    const scale = kiln.scale;
+    const width = 17 * scale;
+    const height = 25 * scale;
+    const pulse = .8 + (Math.sin(time * 3.2 + kiln.networkIndex) + 1) * .15;
+    const flash = kiln.damageFlash > 0 ? Math.sin(time * 35) * kiln.damageFlash : 0;
+    const crystalTint = flash > .07 ? "#ffffff" : pigment.hex;
+    const glow = ctx.createRadialGradient(x, y, 1, x, y, 38 * scale);
+    glow.addColorStop(0, `rgba(${pigment.rgb}, ${.18 + health * .25})`);
+    glow.addColorStop(1, `rgba(${pigment.rgb}, 0)`);
+
+    ctx.save();
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, 38 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowColor = crystalTint;
+    ctx.shadowBlur = (8 + health * 8) * pulse;
+    ctx.fillStyle = health > 0 ? pigment.hex : "#38423f";
+    ctx.beginPath();
+    ctx.moveTo(x, y - height);
+    ctx.lineTo(x + width, y - height * .38);
+    ctx.lineTo(x + width * .62, y + height * .72);
+    ctx.lineTo(x, y + height);
+    ctx.lineTo(x - width * .72, y + height * .48);
+    ctx.lineTo(x - width, y - height * .32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = `rgba(239, 255, 232, ${.34 + health * .42})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = "rgba(247,255,242,.52)";
+    ctx.lineWidth = .8;
+    ctx.beginPath();
+    ctx.moveTo(x, y - height);
+    ctx.lineTo(x - width * .1, y + height * .08);
+    ctx.lineTo(x + width * .62, y + height * .72);
+    ctx.moveTo(x - width, y - height * .32);
+    ctx.lineTo(x - width * .1, y + height * .08);
+    ctx.stroke();
+
+    if (health < .72) {
+      ctx.strokeStyle = "#26302c";
+      ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(x - width * .65, y - height * .35);
+      ctx.lineTo(x - width * .14, y - height * .03);
+      ctx.lineTo(x - width * .35, y + height * .38);
+      ctx.moveTo(x - width * .14, y - height * .03);
+      ctx.lineTo(x + width * .26, y - height * .48);
+      ctx.stroke();
+    }
+    if (health < .38) {
+      ctx.beginPath();
+      ctx.moveTo(x + width * .26, y - height * .48);
+      ctx.lineTo(x + width * .08, y + height * .02);
+      ctx.lineTo(x + width * .62, y + height * .72);
+      ctx.moveTo(x - width * .14, y - height * .03);
+      ctx.lineTo(x + width * .62, y - height * .06);
+      ctx.stroke();
+    }
+    if (health < .15) {
+      ctx.globalAlpha = .45 + Math.sin(time * 20) * .25;
+      ctx.fillStyle = "#ff647c";
+      ctx.beginPath();
+      ctx.arc(x, y, 3 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const barWidth = 37 * scale;
+    const barY = y - height - 8 * scale;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgba(4, 12, 10, .86)";
+    ctx.fillRect(x - barWidth / 2 - 1, barY - 1, barWidth + 2, 4 * scale + 2);
+    ctx.fillStyle = health > .45 ? "#7dff9f" : health > .2 ? "#ffc86d" : "#ff647c";
+    ctx.fillRect(x - barWidth / 2, barY, barWidth * health, 4 * scale);
     ctx.restore();
   }
 
@@ -1181,6 +1501,18 @@
         event.preventDefault();
         state.keys.add(direction);
       }
+      const nearbyKiln = nearestKiln();
+      const tuningKiln = state.mode === "playing" && nearbyKiln && nearbyKiln.distance <= KILN_RANGE;
+      if (event.code === "KeyW") {
+        event.preventDefault();
+        if (tuningKiln) state.keys.add("heat");
+        else if (!event.repeat) state.player.jumpQueued = true;
+      } else if (event.code === "KeyS") {
+        if (tuningKiln) {
+          event.preventDefault();
+          state.keys.add("cool");
+        }
+      }
       if (JUMP_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) state.player.jumpQueued = true;
@@ -1208,6 +1540,8 @@
     window.addEventListener("keyup", (event) => {
       const direction = MOVE_KEYS[event.code];
       if (direction) state.keys.delete(direction);
+      if (event.code === "KeyW") state.keys.delete("heat");
+      if (event.code === "KeyS") state.keys.delete("cool");
     });
     window.addEventListener("blur", () => {
       state.keys.clear();
@@ -1235,6 +1569,18 @@
     document.querySelector("#replay-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
     document.querySelector("#touch-attune").addEventListener("click", activateNearbyFeature);
+    for (const [id, control] of [["touch-heat", "heat"], ["touch-cool", "cool"]]) {
+      const button = document.querySelector(`#${id}`);
+      const release = () => state.keys.delete(control);
+      button.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        state.keys.add(control);
+      });
+      button.addEventListener("pointerup", release);
+      button.addEventListener("pointercancel", release);
+      button.addEventListener("lostpointercapture", release);
+    }
     const setSound = (enabled) => {
       state.soundOn = enabled;
       soundToggle.setAttribute("aria-pressed", String(enabled));
