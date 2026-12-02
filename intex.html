@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111717">
+    <meta name="description" content="A tiny color-shifting arcade game. Find your pigment, collect the glow, and beat the clock.">
+    <title>Pigment — Shift Pyrometer</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Pigment home">
+          <span class="wordmark-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>pigment<span class="wordmark-period">.</span></span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> A LITTLE COLOR STUDY</div>
+        <button class="icon-button" id="sound-toggle" type="button" aria-label="Toggle sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+          <span class="sound-label">SOUND OFF</span>
+        </button>
+      </header>
+
+      <section class="game-section" aria-label="Pigment game">
+        <div class="game-heading">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-line"></span> ARCADE / 001</p>
+            <h1>Shift <span>Pyrometer</span></h1>
+          </div>
+          <p class="heading-aside">A color-matching game<br>for curious little creatures.</p>
+        </div>
+
+        <div class="game-frame">
+          <div class="hud" aria-label="Game status">
+            <div class="hud-stat">
+              <span class="hud-label">SCORE</span>
+              <span class="hud-value" id="score-value">000</span>
+            </div>
+            <div class="hud-center">
+              <span class="hud-label">YOUR PIGMENT</span>
+              <div class="pigment-readout">
+                <span class="pigment-dot" id="pigment-dot"></span>
+                <span class="hud-value hud-color-name" id="pigment-name">MINT</span>
+              </div>
+            </div>
+            <div class="hud-stat hud-stat-right">
+              <span class="hud-label">TIME</span>
+              <span class="hud-value" id="time-value">60</span>
+            </div>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="game-canvas" aria-label="Game arena. Move with WASD or arrow keys and press Space to shift color.">
+              Your browser does not support HTML canvas.
+            </canvas>
+            <div class="canvas-overlay" id="loading-screen">
+              <div class="loading-content">
+                <div class="loading-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+                <p class="eyebrow">PIGMENT LAB / FIELD TEST 01</p>
+                <h2>Find your<br><em>true color.</em></h2>
+                <p class="loading-copy">Shift your pigment to match the glowing cells.<br>Collect them before the little timer runs out.</p>
+                <div class="loader-track" aria-hidden="true"><span></span></div>
+                <button class="start-button" id="start-button" type="button">
+                  <span>Start the experiment</span><span aria-hidden="true">↗</span>
+                </button>
+                <p class="loading-footnote">WASD / ARROWS TO MOVE <span>·</span> SPACE TO SHIFT</p>
+              </div>
+            </div>
+            <div class="game-message" id="game-message" hidden>
+              <p class="eyebrow" id="message-eyebrow">EXPERIMENT COMPLETE</p>
+              <h2 id="message-title">Lovely work.</h2>
+              <p id="message-copy">Your color is looking good.</p>
+              <button class="start-button replay-button" id="replay-button" type="button">
+                <span>Run it again</span><span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="game-footer">
+            <div class="footer-instruction"><span class="key-hint">SHIFT</span> to change color <span class="footer-divider">/</span> Match the pigment to collect</div>
+            <div class="streak-readout"><span class="streak-spark">✳</span> STREAK <span id="streak-value">0</span></div>
+          </div>
+        </div>
+
+        <div class="below-game">
+          <div class="color-legend" aria-label="Available pigments">
+            <span class="legend-label">THE PALETTE</span>
+            <span class="legend-item"><i class="legend-swatch mint"></i> MINT <kbd>1</kbd></span>
+            <span class="legend-item"><i class="legend-swatch coral"></i> CORAL <kbd>2</kbd></span>
+            <span class="legend-item"><i class="legend-swatch lilac"></i> LILAC <kbd>3</kbd></span>
+          </div>
+          <p class="tiny-note">GOOD THINGS TAKE A LITTLE COLOR.</p>
+        </div>
+
+        <div class="touch-controls" aria-label="Touch controls">
+          <div class="dpad">
+            <button type="button" data-direction="up" aria-label="Move up">↑</button>
+            <button type="button" data-direction="left" aria-label="Move left">←</button>
+            <button type="button" data-direction="down" aria-label="Move down">↓</button>
+            <button type="button" data-direction="right" aria-label="Move right">→</button>
+          </div>
+          <button class="touch-shift" id="touch-shift" type="button">SHIFT <span>↻</span></button>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <span>MADE OF PIXELS &amp; GOOD INTENTIONS</span>
+        <span>NO TWO SHADES ALIKE <i>✳</i></span>
+      </footer>
+    </main>
+  </body>
+</html>
