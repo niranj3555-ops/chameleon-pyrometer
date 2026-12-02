@@ -120,6 +120,7 @@
         </a>
         <div class="topbar-note"><span class="live-dot"></span> A LITTLE COLOR STUDY</div>
         <div class="game-top-actions">
+          <button class="icon-button" id="pause-toggle" type="button" aria-label="Pause game">PAUSE</button>
           <button class="icon-button" id="sound-toggle" type="button" aria-label="Toggle sound" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
             <span class="sound-label">SOUND OFF</span>
@@ -142,6 +143,7 @@
             <div class="hud-stat">
               <span class="hud-label">SCORE</span>
               <span class="hud-value" id="score-value">000</span>
+              <span class="best-score-readout">BEST <b id="best-score-value">000</b></span>
               <div class="player-health-row"><span>HEALTH</span><b id="health-value">100</b></div>
               <div class="player-health-track" role="meter" aria-label="Player health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span id="player-health-fill"></span></div>
             </div>
@@ -177,6 +179,15 @@
                 <p class="loading-footnote">A / D MOVE <span>·</span> SPACE JUMP <span>·</span> W / S TUNE KILNS <span>·</span> E COLOR <span>·</span> F ATTUNE</p>
               </div>
             </div>
+            <div class="canvas-overlay pause-screen" id="pause-screen" hidden>
+              <div class="pause-content">
+                <p class="eyebrow">FIELD PAUSED</p>
+                <h2>Catch your <em>breath.</em></h2>
+                <button class="start-button" id="resume-button" type="button"><span>Resume</span><span aria-hidden="true">▶</span></button>
+                <button class="menu-back pause-restart" id="pause-restart" type="button">↻ RESTART LEVEL</button>
+                <button class="menu-back" id="pause-menu" type="button">← MAIN MENU</button>
+              </div>
+            </div>
             <div class="game-message" id="game-message" hidden>
               <p class="eyebrow" id="message-eyebrow">EXPERIMENT COMPLETE</p>
               <h2 id="message-title">Lovely work.</h2>
@@ -191,6 +202,7 @@
             </div>
             <div class="interaction-prompt" id="interaction-prompt" hidden></div>
             <div class="game-feedback" id="game-feedback" role="status" aria-live="polite" hidden></div>
+            <div class="predator-warning" id="predator-warning" role="status" aria-live="polite" hidden>GLOWING EYES NEARBY</div>
             <div class="kiln-hud" id="kiln-hud" aria-label="Kiln temperatures and crystal core health"></div>
             <div class="boss-hud" id="boss-hud" hidden>
               <div class="boss-heading"><span id="boss-name">THE CHROMATIC DEVOURER</span><b id="boss-weakness">RED</b></div>

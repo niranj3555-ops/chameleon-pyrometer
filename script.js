@@ -21,6 +21,8 @@
   const KILN_RANGE = 70;
   const SAFE_TEMPERATURE = { min: 45, max: 68 };
   const UNLOCK_STORAGE_KEY = "pigment-shift-pyrometer-unlocked-level";
+  const SETTINGS_STORAGE_KEY = "pigment-shift-pyrometer-settings";
+  const SCORES_STORAGE_KEY = "pigment-shift-pyrometer-scores";
 
   function readUnlockedLevel() {
     try {
@@ -32,11 +34,46 @@
     }
   }
 
+  function readSettings() {
+    try {
+      const saved = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (!saved) return { soundOn: false, animationsOn: true };
+      const settings = JSON.parse(saved);
+      return {
+        soundOn: settings.soundOn === true,
+        animationsOn: settings.animationsOn !== false,
+      };
+    } catch (error) {
+      console.warn("Game settings could not be loaded from local storage.", error);
+      return { soundOn: false, animationsOn: true };
+    }
+  }
+
+  function readBestScores() {
+    try {
+      const saved = window.localStorage.getItem(SCORES_STORAGE_KEY);
+      const parsed = saved ? JSON.parse(saved) : {};
+      const scores = {};
+      for (let level = 1; level <= 3; level += 1) {
+        const score = Number(parsed[level]);
+        scores[level] = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+      }
+      return scores;
+    } catch (error) {
+      console.warn("Best scores could not be loaded from local storage.", error);
+      return { 1: 0, 2: 0, 3: 0 };
+    }
+  }
+
+  const savedSettings = readSettings();
+  const savedBestScores = readBestScores();
+
   const canvas = document.querySelector("#game-canvas");
   const ctx = canvas.getContext("2d");
   const loadingScreen = document.querySelector("#loading-screen");
   const gameMessage = document.querySelector("#game-message");
   const scoreValue = document.querySelector("#score-value");
+  const bestScoreValue = document.querySelector("#best-score-value");
   const timeValue = document.querySelector("#time-value");
   const streakValue = document.querySelector("#streak-value");
   const pigmentDot = document.querySelector("#pigment-dot");
@@ -53,6 +90,9 @@
   const bossWeakness = document.querySelector("#boss-weakness");
   const canvasWrap = document.querySelector(".canvas-wrap");
   const touchAttack = document.querySelector("#touch-attack");
+  const pauseScreen = document.querySelector("#pause-screen");
+  const pauseToggle = document.querySelector("#pause-toggle");
+  const predatorWarning = document.querySelector("#predator-warning");
   const interactionPrompt = document.querySelector("#interaction-prompt");
   const gameFeedback = document.querySelector("#game-feedback");
   const soundToggle = document.querySelector("#sound-toggle");
@@ -70,6 +110,7 @@
     level: 1,
     highestUnlockedLevel: readUnlockedLevel(),
     score: 0,
+    bestScores: savedBestScores,
     streak: 0,
     health: 100,
     lastCheckpoint: 0,
@@ -87,9 +128,12 @@
     attackCooldown: 0,
     scene: null,
     keys: new Set(),
-    soundOn: false,
-    animationsOn: true,
+    soundOn: savedSettings.soundOn,
+    animationsOn: savedSettings.animationsOn,
     audio: null,
+    musicVoices: [],
+    musicTimer: 0,
+    musicIndex: 0,
   };
 
   let selectedLevel = 1;
@@ -256,6 +300,7 @@
     }
     interactionPrompt.hidden = true;
     gameFeedback.hidden = true;
+    predatorWarning.hidden = true;
     window.clearTimeout(feedbackTimer);
     state.keys.clear();
     setPigment(0);
@@ -271,6 +316,10 @@
     state.mode = "ready";
     state.keys.clear();
     gameMessage.hidden = true;
+    pauseScreen.hidden = true;
+    pauseToggle.textContent = "PAUSE";
+    pauseToggle.setAttribute("aria-label", "Pause game");
+    predatorWarning.hidden = true;
     interactionPrompt.hidden = true;
     gameFeedback.hidden = true;
     window.clearTimeout(feedbackTimer);
@@ -293,17 +342,52 @@
     resetRound();
     state.mode = "playing";
     loadingScreen.hidden = true;
+    pauseScreen.hidden = true;
     gameMessage.hidden = true;
+    pauseToggle.textContent = "PAUSE";
+    pauseToggle.setAttribute("aria-label", "Pause game");
     state.lastFrame = performance.now();
+    if (state.soundOn) startMusic();
     const tutorial = state.scene.boss
       ? "FINAL TRIAL: ATTUNE ALL NETWORKS, TUNE THREE KILNS, MATCH THE BOSS WEAKNESS AND FIRE WITH J, THEN REACH THE EXIT."
       : `FIELD GUIDE: ATTUNE THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, BALANCE THE BEAM, EVADE GLOWING EYES, THEN REACH THE EXIT.`;
     showFeedback(tutorial, "info", 5600);
   }
 
+  function pauseGame() {
+    if (state.mode !== "playing") return;
+    state.mode = "paused";
+    state.keys.clear();
+    state.player.jumpQueued = false;
+    predatorWarning.hidden = true;
+    stopMusic();
+    pauseScreen.hidden = false;
+    pauseToggle.textContent = "RESUME";
+    pauseToggle.setAttribute("aria-label", "Resume game");
+  }
+
+  function resumeGame() {
+    if (state.mode !== "paused") return;
+    state.mode = "playing";
+    state.lastFrame = performance.now();
+    pauseScreen.hidden = true;
+    if (state.soundOn) startMusic();
+    pauseToggle.textContent = "PAUSE";
+    pauseToggle.setAttribute("aria-label", "Pause game");
+  }
+
   function endRound(success, reason) {
     state.mode = "finished";
     interactionPrompt.hidden = true;
+    predatorWarning.hidden = true;
+    pauseScreen.hidden = true;
+    pauseToggle.textContent = "PAUSE";
+    pauseToggle.setAttribute("aria-label", "Pause game");
+    if (state.score > state.bestScores[state.level]) {
+      state.bestScores[state.level] = state.score;
+      saveBestScores();
+      bestScoreValue.textContent = String(state.bestScores[state.level]).padStart(3, "0");
+    }
     const nextLevelButton = document.querySelector("#next-level-button");
     const replayButton = document.querySelector("#replay-button");
     nextLevelButton.hidden = true;
@@ -364,6 +448,7 @@
 
   function updateHud() {
     scoreValue.textContent = String(state.score).padStart(3, "0");
+    bestScoreValue.textContent = String(state.bestScores[state.level]).padStart(3, "0");
     timeValue.textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
     streakValue.textContent = String(state.streak);
     const activeNetworks = state.scene ? state.scene.networks.filter((network) => network.activated).length : 0;
@@ -812,6 +897,7 @@
   }
 
   function updatePredators(delta) {
+    let warningActive = false;
     for (const predator of state.scene.predators) {
       const worldX = predator.x * state.width;
       const dx = state.player.x - worldX;
@@ -819,6 +905,7 @@
       const level = LEVELS[state.level];
       const alertRange = state.width * (.2 + level.aggression * .1);
       const alerted = Math.abs(dx) < alertRange && Math.abs(dy) < state.height * .45;
+      if (alerted && Math.abs(dx) < alertRange * .72) warningActive = true;
       if (!alerted && Math.abs(worldX - predator.patrolOrigin * state.width) > state.width * .1) {
         predator.direction = Math.sign(predator.patrolOrigin * state.width - worldX);
       } else if (alerted && Math.abs(dx) > 4) {
@@ -846,6 +933,7 @@
         state.player.vx = state.player.x < predatorX ? -185 : 185;
       }
     }
+    predatorWarning.hidden = !warningActive;
   }
 
   function updateBoss(delta) {
@@ -2354,9 +2442,10 @@
     if (!state.width || !state.height) return;
     ctx.save();
     const boss = state.scene && state.scene.boss;
-    if (boss && boss.mode === "charge" && !boss.defeated) {
-      ctx.translate(Math.sin(time * 82) * 4, Math.cos(time * 64) * 3);
-    }
+    const shake = boss && boss.mode === "charge" && !boss.defeated
+      ? 4
+      : state.player.damageFlash > 0 ? state.player.damageFlash * 7 : 0;
+    if (shake) ctx.translate(Math.sin(time * 82) * shake, Math.cos(time * 64) * shake * .75);
     drawBackground(time);
     if (boss) {
       ctx.fillStyle = "rgba(10, 4, 17, .35)";
@@ -2374,33 +2463,120 @@
   function frame(timestamp) {
     const delta = Math.min((timestamp - state.lastFrame) / 1000, .05);
     state.lastFrame = timestamp;
-    state.visualTime = state.animationsOn ? timestamp / 1000 : 0;
+    if (state.mode !== "paused") state.visualTime = state.animationsOn ? timestamp / 1000 : 0;
     if (state.mode === "playing") update(delta);
     draw(state.visualTime);
     window.requestAnimationFrame(frame);
   }
 
-  function playTone(frequency, duration) {
-    if (!state.soundOn) return;
+  function getAudioContext() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
+    if (!AudioContext) return null;
     if (!state.audio) state.audio = new AudioContext();
     if (state.audio.state === "suspended") state.audio.resume();
-    const oscillator = state.audio.createOscillator();
-    const gain = state.audio.createGain();
+    return state.audio;
+  }
+
+  function saveSettings() {
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+        soundOn: state.soundOn,
+        animationsOn: state.animationsOn,
+      }));
+    } catch (error) {
+      console.warn("Game settings could not be saved to local storage.", error);
+    }
+  }
+
+  function saveBestScores() {
+    try {
+      window.localStorage.setItem(SCORES_STORAGE_KEY, JSON.stringify(state.bestScores));
+    } catch (error) {
+      console.warn("Best scores could not be saved to local storage.", error);
+    }
+  }
+
+  function startMusic() {
+    if (!state.soundOn || state.musicVoices.length) return;
+    const audio = getAudioContext();
+    if (!audio) return;
+    const bus = audio.createGain();
+    bus.gain.value = .2;
+    bus.connect(audio.destination);
+    state.musicBus = bus;
+    for (const [frequency, type] of [[110, "sine"], [164.81, "triangle"]]) {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = type;
+      oscillator.frequency.value = frequency;
+      gain.gain.value = .12;
+      oscillator.connect(gain);
+      gain.connect(bus);
+      oscillator.start();
+      state.musicVoices.push(oscillator);
+    }
+
+    const notes = [220, 261.63, 293.66, 349.23, 392, 349.23, 293.66, 261.63];
+    state.musicTimer = window.setInterval(() => {
+      if (!state.soundOn || !state.audio) return;
+      const note = audio.createOscillator();
+      const gain = audio.createGain();
+      const now = audio.currentTime;
+      note.type = "sine";
+      note.frequency.value = notes[state.musicIndex % notes.length];
+      state.musicIndex += 1;
+      gain.gain.setValueAtTime(.0001, now);
+      gain.gain.exponentialRampToValueAtTime(.055, now + .06);
+      gain.gain.exponentialRampToValueAtTime(.0001, now + .52);
+      note.connect(gain);
+      gain.connect(bus);
+      note.start(now);
+      note.stop(now + .54);
+    }, 560);
+  }
+
+  function stopMusic() {
+    if (state.musicTimer) window.clearInterval(state.musicTimer);
+    state.musicTimer = 0;
+    state.musicVoices.forEach((voice) => {
+      voice.stop();
+      voice.disconnect();
+    });
+    state.musicVoices = [];
+    if (state.musicBus) {
+      state.musicBus.disconnect();
+      state.musicBus = null;
+    }
+  }
+
+  function playTone(frequency, duration) {
+    if (!state.soundOn) return;
+    const audio = getAudioContext();
+    if (!audio) return;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
     oscillator.type = "sine";
     oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(.035, state.audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(.001, state.audio.currentTime + duration);
+    gain.gain.setValueAtTime(.035, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + duration);
     oscillator.connect(gain);
-    gain.connect(state.audio.destination);
+    gain.connect(audio.destination);
     oscillator.start();
-    oscillator.stop(state.audio.currentTime + duration);
+    oscillator.stop(audio.currentTime + duration);
   }
 
   function bindControls() {
     updateLevelCards();
     window.addEventListener("keydown", (event) => {
+      if (event.code === "Escape" || event.code === "KeyP") {
+        event.preventDefault();
+        if (state.mode === "playing") pauseGame();
+        else if (state.mode === "paused") resumeGame();
+        else if (event.code === "Escape" && (state.mode === "finished" || !menuScreen.hidden)) showMenu("home");
+        return;
+      }
+      if (state.mode === "paused") return;
+      if (state.mode !== "playing" && event.code !== "Enter") return;
       const direction = MOVE_KEYS[event.code];
       if (direction) {
         event.preventDefault();
@@ -2439,8 +2615,6 @@
         shiftPigment(2);
       } else if (event.code === "Enter" && state.mode !== "playing") {
         startRound(1);
-      } else if (event.code === "Escape" && !menuScreen.hidden) {
-        showMenu("home");
       }
     });
 
@@ -2475,6 +2649,13 @@
     document.querySelector("#start-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#replay-button").addEventListener("click", () => startRound(state.level));
     document.querySelector("#next-level-button").addEventListener("click", () => startRound(Math.min(3, state.level + 1)));
+    pauseToggle.addEventListener("click", () => {
+      if (state.mode === "paused") resumeGame();
+      else pauseGame();
+    });
+    document.querySelector("#resume-button").addEventListener("click", resumeGame);
+    document.querySelector("#pause-restart").addEventListener("click", () => startRound(state.level));
+    document.querySelector("#pause-menu").addEventListener("click", () => showMenu("home"));
     document.querySelector("#touch-shift").addEventListener("click", () => shiftPigment(state.pigment + 1));
     document.querySelector("#touch-attune").addEventListener("click", activateNearbyFeature);
     touchAttack.addEventListener("click", firePigmentBolt);
@@ -2492,22 +2673,41 @@
     }
     const setSound = (enabled) => {
       state.soundOn = enabled;
+      saveSettings();
       soundToggle.setAttribute("aria-pressed", String(enabled));
       soundToggle.querySelector(".sound-label").textContent = enabled ? "SOUND ON" : "SOUND OFF";
       const menuSoundToggle = document.querySelector("#menu-sound-toggle");
       menuSoundToggle.setAttribute("aria-pressed", String(enabled));
       menuSoundToggle.classList.toggle("is-on", enabled);
       menuSoundToggle.querySelector("b").textContent = enabled ? "ON" : "OFF";
-      if (enabled) playTone(520, .08);
+      if (enabled) {
+        startMusic();
+        playTone(520, .08);
+      } else {
+        stopMusic();
+      }
     };
 
-    soundToggle.addEventListener("click", () => setSound(!state.soundOn));
-    document.querySelector("#menu-sound-toggle").addEventListener("click", () => setSound(!state.soundOn));
+    const menuSoundToggle = document.querySelector("#menu-sound-toggle");
+    const motionToggle = document.querySelector("#motion-toggle");
+    soundToggle.setAttribute("aria-pressed", String(state.soundOn));
+    soundToggle.querySelector(".sound-label").textContent = state.soundOn ? "SOUND ON" : "SOUND OFF";
+    menuSoundToggle.setAttribute("aria-pressed", String(state.soundOn));
+    menuSoundToggle.classList.toggle("is-on", state.soundOn);
+    menuSoundToggle.querySelector("b").textContent = state.soundOn ? "ON" : "OFF";
+    motionToggle.setAttribute("aria-pressed", String(state.animationsOn));
+    motionToggle.classList.toggle("is-on", state.animationsOn);
+    motionToggle.querySelector("b").textContent = state.animationsOn ? "ON" : "OFF";
+    document.body.classList.toggle("no-jungle-motion", !state.animationsOn);
 
-    document.querySelector("#motion-toggle").addEventListener("click", (event) => {
+    soundToggle.addEventListener("click", () => setSound(!state.soundOn));
+    menuSoundToggle.addEventListener("click", () => setSound(!state.soundOn));
+
+    motionToggle.addEventListener("click", (event) => {
       const toggle = event.currentTarget;
       const enabled = toggle.getAttribute("aria-pressed") !== "true";
       state.animationsOn = enabled;
+      saveSettings();
       toggle.setAttribute("aria-pressed", String(enabled));
       toggle.classList.toggle("is-on", enabled);
       toggle.querySelector("b").textContent = enabled ? "ON" : "OFF";

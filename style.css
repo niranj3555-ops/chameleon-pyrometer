@@ -171,6 +171,8 @@ h1 span { color: #89958d; font-weight: 350; }
 }
 
 .hud-stat { display: flex; flex-direction: column; gap: 4px; }
+.best-score-readout { color: #64736a; font: 6px "Consolas", monospace; letter-spacing: .08em; }
+.best-score-readout b { color: #afc1ad; font-weight: 500; }
 .hud-stat-right { align-items: flex-end; }
 .hud-center { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .hud-label { color: #79867e; font-size: 8px; }
@@ -259,6 +261,12 @@ h1 span { color: #89958d; font-weight: 350; }
 .loading-footnote span { padding: 0 5px; color: var(--mint); }
 
 .game-message { background: rgba(10, 16, 14, .68); }
+.pause-screen { background: rgba(8, 12, 12, .84); }
+.pause-content { display: grid; justify-items: center; gap: 10px; }
+.pause-content .eyebrow { margin-bottom: 0; }
+.pause-content h2 { margin: 0 0 10px; color: #f0f3db; font-size: clamp(32px, 5vw, 48px); font-weight: 450; letter-spacing: -.05em; }
+.pause-content h2 em { color: var(--mint); font-weight: 400; }
+.pause-restart { margin-top: 4px; }
 .game-message .eyebrow { justify-content: center; margin-bottom: 12px; }
 .game-message h2 { font-size: clamp(34px, 5vw, 48px); }
 .replay-button { margin-top: 20px; }
@@ -286,6 +294,7 @@ h1 span { color: #89958d; font-weight: 350; }
 .interaction-prompt[hidden], .game-feedback[hidden] { display: none; }
 .interaction-prompt kbd { padding: 2px 4px; border: 1px solid rgba(226, 242, 219, .27); border-radius: 2px; color: var(--pigment-green); font: inherit; }
 .game-feedback { top: 14px; max-width: min(94%, 520px); border-color: rgba(125, 255, 159, .4); color: var(--pigment-green); white-space: normal; line-height: 1.6; }
+.predator-warning { position: absolute; z-index: 2; top: 52px; right: 10px; padding: 6px 8px; border: 1px solid rgba(255, 100, 124, .52); border-radius: 3px; background: rgba(25, 8, 17, .8); color: #ff9aa9; font: 7px "Consolas", monospace; letter-spacing: .1em; box-shadow: 0 0 14px rgba(255, 45, 98, .18); animation: warning-pop .5s ease-in-out infinite alternate; }
 .game-feedback[data-kind="warning"] { border-color: rgba(255, 100, 124, .62); color: #ff9aa9; box-shadow: 0 0 24px rgba(255, 75, 110, .17); animation: warning-pop .24s ease-out; }
 .game-feedback[data-kind="success"] { animation: activation-pop .45s ease-out; }
 
