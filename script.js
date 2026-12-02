@@ -7,9 +7,9 @@
     { name: "GREEN", hex: "#7dff9f", rgb: "125, 255, 159" },
   ];
   const LEVELS = {
-    1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05, networkCount: 1 },
-    2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82, networkCount: 2 },
-    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62, networkCount: 3 },
+    1: { name: "Sunlit Canopy", duration: 60, maxOrbs: 11, spawnInterval: 1.05, networkCount: 1, predatorCount: 1, predatorSpeed: 30, aggression: .45, checkpointCount: 1, beamSpeed: .32 },
+    2: { name: "Mossy Hollow", duration: 45, maxOrbs: 13, spawnInterval: .82, networkCount: 2, predatorCount: 2, predatorSpeed: 58, aggression: .72, checkpointCount: 2, beamSpeed: .65 },
+    3: { name: "Moonflower Wilds", duration: 30, maxOrbs: 15, spawnInterval: .62, networkCount: 3, predatorCount: 3, predatorSpeed: 82, aggression: 1, checkpointCount: 3, beamSpeed: 1.25 },
   };
   const MOVE_KEYS = {
     ArrowLeft: "left", KeyA: "left",
@@ -20,6 +20,17 @@
   const ATTUNE_RANGE = 52;
   const KILN_RANGE = 70;
   const SAFE_TEMPERATURE = { min: 45, max: 68 };
+  const UNLOCK_STORAGE_KEY = "pigment-shift-pyrometer-unlocked-level";
+
+  function readUnlockedLevel() {
+    try {
+      const savedLevel = Number(window.localStorage.getItem(UNLOCK_STORAGE_KEY));
+      return Number.isInteger(savedLevel) ? Math.max(1, Math.min(3, savedLevel)) : 1;
+    } catch (error) {
+      console.warn("Level unlock progress could not be loaded from local storage.", error);
+      return 1;
+    }
+  }
 
   const canvas = document.querySelector("#game-canvas");
   const ctx = canvas.getContext("2d");
@@ -32,6 +43,10 @@
   const pigmentName = document.querySelector("#pigment-name");
   const networkCount = document.querySelector("#network-count");
   const kilnHud = document.querySelector("#kiln-hud");
+  const healthValue = document.querySelector("#health-value");
+  const playerHealthFill = document.querySelector("#player-health-fill");
+  const playerHealthTrack = document.querySelector(".player-health-track");
+  const objectiveReadout = document.querySelector("#objective-readout");
   const interactionPrompt = document.querySelector("#interaction-prompt");
   const gameFeedback = document.querySelector("#game-feedback");
   const soundToggle = document.querySelector("#sound-toggle");
@@ -47,14 +62,18 @@
     visualTime: 0,
     remaining: LEVELS[1].duration,
     level: 1,
+    highestUnlockedLevel: readUnlockedLevel(),
     score: 0,
     streak: 0,
+    health: 100,
+    lastCheckpoint: 0,
     pigment: 0,
     spawnClock: 0,
     player: {
       x: 0, y: 0, radius: 15, halfWidth: 13, halfHeight: 14,
       speed: 235, vx: 0, vy: 0, facing: 1, grounded: true,
       animationState: "idle", animationTime: 0, jumpQueued: false,
+      onBeam: false, invulnerableUntil: 0, damageFlash: 0, fell: false,
     },
     orbs: [],
     particles: [],
@@ -102,6 +121,24 @@
           kiln.damageClock = previousKiln.damageClock;
           kiln.damageFlash = previousKiln.damageFlash;
         });
+        state.scene.checkpoints.forEach((checkpoint, index) => {
+          checkpoint.active = Boolean(previousScene.checkpoints[index] && previousScene.checkpoints[index].active);
+        });
+        state.scene.predators.forEach((predator, index) => {
+          const previousPredator = previousScene.predators[index];
+          if (!previousPredator) return;
+          predator.x = previousPredator.x;
+          predator.direction = previousPredator.direction;
+          predator.attackCooldown = previousPredator.attackCooldown;
+          predator.attackTime = previousPredator.attackTime;
+        });
+        state.scene.beam.angle = previousScene.beam.angle;
+        state.scene.beam.angularVelocity = previousScene.beam.angularVelocity;
+        state.scene.beam.crystals.forEach((crystal, index) => {
+          const previousCrystal = previousScene.beam.crystals[index];
+          if (!previousCrystal) return;
+          Object.assign(crystal, previousCrystal);
+        });
       }
     }
 
@@ -135,7 +172,7 @@
     state.spawnClock = 0;
     state.orbs = [];
     state.particles = [];
-    state.player.x = state.width / 2;
+    state.player.x = state.width * .06;
     state.player.y = groundSurface() - state.player.halfHeight;
     state.player.vx = 0;
     state.player.vy = 0;
@@ -143,6 +180,12 @@
     state.player.animationState = "idle";
     state.player.animationTime = 0;
     state.player.jumpQueued = false;
+    state.player.onBeam = false;
+    state.player.invulnerableUntil = 0;
+    state.player.damageFlash = 0;
+    state.player.fell = false;
+    state.health = 100;
+    state.lastCheckpoint = 0;
     if (state.scene) {
       state.scene.vines.forEach((vine) => {
         vine.activated = false;
@@ -185,7 +228,9 @@
   }
 
   function startRound(levelNumber) {
-    state.level = LEVELS[levelNumber] ? levelNumber : 1;
+    const level = LEVELS[levelNumber] ? levelNumber : 1;
+    if (level > state.highestUnlockedLevel) return;
+    state.level = level;
     menuScreen.hidden = true;
     gameApp.hidden = false;
     resizeCanvas();
@@ -194,11 +239,29 @@
     loadingScreen.hidden = true;
     gameMessage.hidden = true;
     state.lastFrame = performance.now();
+    showFeedback(`FIELD GUIDE: MATCH THE ${PALETTE[state.scene.networks[0].hue].name} NETWORK, TUNE THE KILN, THEN REACH THE EXIT.`, "info", 5200);
   }
 
   function endRound(success, reason) {
     state.mode = "finished";
     interactionPrompt.hidden = true;
+    const nextLevelButton = document.querySelector("#next-level-button");
+    const replayButton = document.querySelector("#replay-button");
+    nextLevelButton.hidden = true;
+    replayButton.hidden = false;
+    if (success && state.level < 3) {
+      state.highestUnlockedLevel = Math.max(state.highestUnlockedLevel, state.level + 1);
+      try {
+        window.localStorage.setItem(UNLOCK_STORAGE_KEY, String(state.highestUnlockedLevel));
+      } catch (error) {
+        console.warn("Level completion was saved for this session, but not to local storage.", error);
+      }
+      updateLevelCards();
+      nextLevelButton.hidden = false;
+      replayButton.querySelector("span").textContent = "Play again";
+    } else {
+      replayButton.querySelector("span").textContent = "Run it again";
+    }
     document.querySelector("#message-eyebrow").textContent = success
       ? `LEVEL ${String(state.level).padStart(2, "0")} COMPLETE`
       : "PYROMETER WARNING / RUN ENDED";
@@ -209,6 +272,35 @@
     gameMessage.hidden = false;
   }
 
+  function canExitLevel() {
+    if (!state.scene) return false;
+    return state.scene.networks.every((network) => network.activated)
+      && state.scene.kilns.every((kiln) => kiln.health > 0 && kiln.status === "safe")
+      && state.scene.beam.crystals.every((crystal) => !crystal.lost);
+  }
+
+  function damagePlayer(amount, reason) {
+    if (state.elapsed < state.player.invulnerableUntil || state.mode !== "playing") return;
+    state.health = Math.max(0, state.health - amount);
+    state.player.invulnerableUntil = state.elapsed + .9;
+    state.player.damageFlash = .35;
+    showFeedback(`${reason} · HEALTH ${Math.round(state.health)}%`, "warning", 1450);
+    updateHud();
+    if (state.health <= 0) endRound(false, "Your explorer ran out of health.");
+  }
+
+  function respawnPlayer() {
+    const checkpoint = state.scene.checkpoints[state.lastCheckpoint - 1];
+    state.player.x = checkpoint ? checkpoint.x * state.width : state.width * .06;
+    state.player.y = groundSurface() - state.player.halfHeight;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
+    state.player.onBeam = false;
+    state.player.fell = false;
+    state.player.invulnerableUntil = state.elapsed + 1.2;
+  }
+
   function updateHud() {
     scoreValue.textContent = String(state.score).padStart(3, "0");
     timeValue.textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
@@ -216,6 +308,14 @@
     const activeNetworks = state.scene ? state.scene.networks.filter((network) => network.activated).length : 0;
     const totalNetworks = state.scene ? state.scene.networks.length : LEVELS[state.level].networkCount;
     networkCount.textContent = `${activeNetworks}/${totalNetworks}`;
+    healthValue.textContent = String(Math.round(state.health));
+    playerHealthFill.style.width = `${Math.max(0, state.health)}%`;
+    playerHealthTrack.setAttribute("aria-valuenow", String(Math.round(state.health)));
+    if (state.scene) {
+      const activeCheckpoints = state.scene.checkpoints.filter((checkpoint) => checkpoint.active).length;
+      const balancedCrystals = state.scene.beam.crystals.filter((crystal) => !crystal.lost).length;
+      objectiveReadout.textContent = `BAL ${balancedCrystals}/3 · CP ${activeCheckpoints}/${state.scene.checkpoints.length} · EXIT ${canExitLevel() ? "OPEN" : "SEALED"}`;
+    }
     updateKilnHud();
   }
 
@@ -284,14 +384,27 @@
     });
   }
 
-  function showFeedback(message, kind) {
+  function showFeedback(message, kind, duration) {
     gameFeedback.textContent = message;
     gameFeedback.dataset.kind = kind;
     gameFeedback.hidden = false;
     window.clearTimeout(feedbackTimer);
     feedbackTimer = window.setTimeout(() => {
       gameFeedback.hidden = true;
-    }, kind === "warning" ? 1500 : 1850);
+    }, duration || (kind === "warning" ? 1500 : 1850));
+  }
+
+  function updateLevelCards() {
+    document.querySelectorAll("[data-level]").forEach((button) => {
+      const level = Number(button.dataset.level);
+      const unlocked = level <= state.highestUnlockedLevel;
+      button.disabled = !unlocked;
+      button.setAttribute("aria-label", `${LEVELS[level].name}, ${unlocked ? "unlocked" : "locked"}`);
+      button.querySelector(".level-play").textContent = unlocked ? "PLAY ↗" : "LOCKED";
+      button.classList.toggle("selected", level === selectedLevel);
+      button.setAttribute("aria-pressed", String(level === selectedLevel));
+    });
+    document.querySelector("[data-action='launch-selected']").disabled = selectedLevel > state.highestUnlockedLevel;
   }
 
   function spawnOrb() {
@@ -366,6 +479,31 @@
     };
   }
 
+  function beamMetrics() {
+    const beam = state.scene.beam;
+    return {
+      centerX: beam.x * state.width,
+      centerY: beam.y * state.height,
+      halfLength: beam.halfLength * state.width,
+      angle: beam.angle,
+    };
+  }
+
+  function beamSurfaceY(x) {
+    const metrics = beamMetrics();
+    return metrics.centerY + (x - metrics.centerX) * Math.tan(metrics.angle) - 5;
+  }
+
+  function beamContainsX(x) {
+    const metrics = beamMetrics();
+    const reach = Math.cos(metrics.angle) * metrics.halfLength;
+    return x >= metrics.centerX - reach && x <= metrics.centerX + reach;
+  }
+
+  function isOverPit(x) {
+    return state.scene && x >= state.scene.pit.left * state.width && x <= state.scene.pit.right * state.width;
+  }
+
   function nearestKiln() {
     if (!state.scene || !state.scene.kilns.length) return null;
     let nearest = null;
@@ -425,6 +563,8 @@
 
   function movePlayer(delta) {
     const player = state.player;
+    const wasOnBeam = player.onBeam;
+    player.onBeam = false;
     const horizontal = Number(state.keys.has("right")) - Number(state.keys.has("left"));
     const targetSpeed = horizontal * player.speed;
     const response = 1 - Math.exp(-delta * (horizontal ? 13 : 18));
@@ -456,6 +596,7 @@
     const nextY = player.y + player.vy * delta;
     const nextBottom = nextY + player.halfHeight;
     let landingTop = Infinity;
+    let landingOnBeam = false;
 
     if (player.vy >= 0 && state.scene) {
       for (const platform of state.scene.platforms) {
@@ -466,6 +607,16 @@
           landingTop = bounds.top;
         }
       }
+      if (beamContainsX(player.x)) {
+        const beamTop = beamSurfaceY(player.x);
+        const wasRidingBeam = wasOnBeam && !player.jumpQueued;
+        if (wasRidingBeam || (previousBottom <= beamTop + 1 && nextBottom >= beamTop)) {
+          if (beamTop < landingTop) {
+            landingTop = beamTop;
+            landingOnBeam = true;
+          }
+        }
+      }
     }
 
     player.y = nextY;
@@ -474,10 +625,16 @@
       player.y = landingTop - player.halfHeight;
       player.vy = 0;
       player.grounded = true;
-    } else if (nextBottom >= groundSurface()) {
+      player.onBeam = landingOnBeam;
+    } else if (nextBottom >= groundSurface() && !isOverPit(player.x)) {
       player.y = groundSurface() - player.halfHeight;
       player.vy = 0;
       player.grounded = true;
+    }
+
+    if (player.onBeam) {
+      player.y = beamSurfaceY(player.x) - player.halfHeight;
+      player.vx += Math.sin(state.scene.beam.angle) * 55 * delta;
     }
 
     if (player.y - player.halfHeight < 5) {
@@ -488,12 +645,124 @@
     const moving = Math.abs(player.vx) > 18;
     player.animationState = !player.grounded ? "jump" : moving ? "walk" : "idle";
     player.animationTime += delta;
+    player.fell = player.y > state.height + player.halfHeight * 2;
+  }
+
+  function updateBeam(delta) {
+    const beam = state.scene.beam;
+    const metrics = beamMetrics();
+    let balance = 0;
+    let totalMass = 0;
+
+    beam.crystals.forEach((crystal) => {
+      if (crystal.lost) {
+        crystal.fallingVY += GRAVITY * delta;
+        crystal.fallingY += crystal.fallingVY * delta;
+        if (state.elapsed >= crystal.respawnAt) {
+          crystal.lost = false;
+          crystal.offset = crystal.initialOffset;
+          crystal.velocity = 0;
+          crystal.fallingVY = 0;
+          beam.angularVelocity *= .35;
+        }
+        return;
+      }
+
+      balance += crystal.offset * crystal.mass;
+      totalMass += crystal.mass;
+      crystal.velocity += Math.sin(beam.angle) * (.03 + beam.speed * .008) * delta;
+      crystal.velocity *= Math.exp(-delta * .8);
+      crystal.offset += crystal.velocity * delta;
+      if (Math.abs(crystal.offset) > .94) {
+        const distance = crystal.offset * metrics.halfLength;
+        crystal.fallingX = metrics.centerX + distance * Math.cos(beam.angle);
+        crystal.fallingY = metrics.centerY + distance * Math.sin(beam.angle);
+        crystal.fallingVY = 10;
+        crystal.lost = true;
+        crystal.respawnAt = state.elapsed + 2.4;
+        createBurst(crystal.fallingX, crystal.fallingY, state.pigment, 8);
+        if (Math.hypot(state.player.x - crystal.fallingX, state.player.y - crystal.fallingY) < 52) {
+          damagePlayer(10, "A falling balance crystal struck you");
+        }
+      }
+    });
+
+    const playerTorque = state.player.onBeam
+      ? ((state.player.x - metrics.centerX) / metrics.halfLength) * .22
+      : 0;
+    const restoringTorque = totalMass ? balance / totalMass * .055 : 0;
+    const wave = Math.sin(state.elapsed * beam.speed + beam.phase) * (.035 + beam.speed * .035);
+    const targetAngle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, restoringTorque + playerTorque + wave));
+    beam.angularVelocity += (targetAngle - beam.angle) * delta * (3 + beam.speed * 2);
+    beam.angularVelocity *= Math.exp(-delta * 1.8);
+    beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * delta));
+  }
+
+  function updatePredators(delta) {
+    for (const predator of state.scene.predators) {
+      const worldX = predator.x * state.width;
+      const dx = state.player.x - worldX;
+      const dy = state.player.y - predator.y;
+      const level = LEVELS[state.level];
+      const alertRange = state.width * (.2 + level.aggression * .1);
+      const alerted = Math.abs(dx) < alertRange && Math.abs(dy) < state.height * .45;
+      if (!alerted && Math.abs(worldX - predator.patrolOrigin * state.width) > state.width * .1) {
+        predator.direction = Math.sign(predator.patrolOrigin * state.width - worldX);
+      } else if (alerted && Math.abs(dx) > 4) {
+        predator.direction = Math.sign(dx);
+      }
+
+      predator.attackCooldown = Math.max(0, predator.attackCooldown - delta);
+      predator.attackTime = Math.max(0, predator.attackTime - delta);
+      if (alerted && Math.abs(dx) < 48 && Math.abs(dy) < 34 && predator.attackCooldown === 0) {
+        predator.attackTime = .24;
+        predator.attackCooldown = 2.2 - level.aggression * .8;
+      }
+
+      const pursuitMultiplier = alerted ? 1.25 + level.aggression * .65 : 1;
+      const lungeMultiplier = predator.attackTime > 0 ? 2.6 : 1;
+      predator.x += predator.direction * predator.speed * pursuitMultiplier * lungeMultiplier * delta / state.width;
+      predator.x = Math.max(.025, Math.min(.975, predator.x));
+      predator.y = groundSurface() - 13;
+
+      const predatorX = predator.x * state.width;
+      const touching = Math.abs(state.player.x - predatorX) < state.player.halfWidth + 12
+        && Math.abs(state.player.y - predator.y) < state.player.halfHeight + 12;
+      if (touching) {
+        damagePlayer(18 + level.aggression * 6, "A camouflage predator hit you");
+        state.player.vx = state.player.x < predatorX ? -185 : 185;
+      }
+    }
+  }
+
+  function updateCheckpoints() {
+    const player = state.player;
+    if (!player.grounded) return;
+    state.scene.checkpoints.forEach((checkpoint, index) => {
+      if (checkpoint.active || Math.abs(player.x - checkpoint.x * state.width) > 23) return;
+      checkpoint.active = true;
+      state.lastCheckpoint = index + 1;
+      showFeedback(`CHECKPOINT ${index + 1} SECURED`, "success");
+      updateHud();
+    });
+  }
+
+  function updateExitGate() {
+    const gate = state.scene.exitGate;
+    if (!canExitLevel()) return;
+    const gateX = gate.x * state.width;
+    const gateY = gate.y * state.height;
+    if (Math.hypot(state.player.x - gateX, state.player.y - gateY) < 34) {
+      endRound(true, `Level ${state.level} exit reached. The pyrometer network is stable.`);
+    }
   }
 
   function update(delta) {
     const level = LEVELS[state.level];
     state.elapsed += delta;
     state.remaining = Math.max(0, level.duration - state.elapsed);
+    updateBeam(delta);
+    if (state.mode !== "playing") return;
     state.spawnClock += delta;
     if (state.spawnClock > level.spawnInterval && state.orbs.length < level.maxOrbs) {
       spawnOrb();
@@ -501,7 +770,15 @@
     }
 
     movePlayer(delta);
+    updateCheckpoints();
+    if (state.player.fell) {
+      damagePlayer(24, "You fell into the jungle gap");
+      if (state.mode === "playing") respawnPlayer();
+    }
+    if (state.mode !== "playing") return;
     const kilnFailure = updateKilns(delta);
+    updatePredators(delta);
+    state.player.damageFlash = Math.max(0, state.player.damageFlash - delta);
     updateInteractionPrompt();
     for (let i = state.orbs.length - 1; i >= 0; i -= 1) {
       const orb = state.orbs[i];
@@ -525,16 +802,11 @@
       endRound(false, kilnFailure);
       return;
     }
+    if (state.mode !== "playing") return;
+    updateExitGate();
+    if (state.mode !== "playing") return;
     if (state.remaining <= 0) {
-      const circuitsReady = state.scene.networks.every((network) => network.activated);
-      const coresStable = state.scene.kilns.every((kiln) => kiln.health > 0 && kiln.status === "safe");
-      const success = circuitsReady && coresStable;
-      const reason = success
-        ? "Every color circuit is attuned and every crystal core is stable."
-        : !circuitsReady
-          ? "The level ended before every matching network was awakened."
-          : "A crystal core did not remain in the safe temperature range.";
-      endRound(success, reason);
+      endRound(false, "The timer expired before you reached the open exit.");
     }
   }
 
@@ -550,6 +822,8 @@
     const plants = [];
     const crystals = [];
     const platforms = [];
+    const predators = [];
+    const checkpoints = [];
 
     for (let i = 0; i < 14; i += 1) {
       trees.push({
@@ -625,6 +899,49 @@
         damageFlash: 0,
       };
     });
+    const predatorSpawns = [.24, .73, .84];
+    for (let i = 0; i < level.predatorCount; i += 1) {
+      predators.push({
+        x: predatorSpawns[i],
+        y: groundSurface() - 13,
+        direction: i % 2 ? -1 : 1,
+        speed: level.predatorSpeed * (.88 + seededRandom() * .24),
+        patrolOrigin: predatorSpawns[i],
+        phase: seededRandom() * Math.PI * 2,
+        attackCooldown: seededRandom() * 1.2,
+        attackTime: 0,
+        invulnerableTime: 0,
+      });
+    }
+
+    const checkpointPositions = level.checkpointCount === 1
+      ? [.72]
+      : level.checkpointCount === 2 ? [.31, .74] : [.24, .7, .84];
+    for (let i = 0; i < checkpointPositions.length; i += 1) {
+      checkpoints.push({ x: checkpointPositions[i], active: false, index: i });
+    }
+
+    const beam = {
+      x: .5,
+      y: .64,
+      halfLength: .34,
+      angle: 0,
+      angularVelocity: 0,
+      speed: level.beamSpeed,
+      maxAngle: .24 + level.beamSpeed * .22,
+      phase: seededRandom() * Math.PI * 2,
+      crystals: [-.58, 0, .58].map((offset, index) => ({
+        offset,
+        initialOffset: offset,
+        mass: [1.1, .9, 1.2][index],
+        velocity: 0,
+        lost: false,
+        fallingX: 0,
+        fallingY: 0,
+        fallingVY: 0,
+        respawnAt: 0,
+      })),
+    };
 
     for (let i = 0; i < 20; i += 1) {
       const left = i % 2 === 0;
@@ -677,6 +994,11 @@
       platforms,
       networks,
       kilns,
+      predators,
+      checkpoints,
+      beam,
+      pit: { left: .4, right: .6 },
+      exitGate: { x: .95, y: .89 },
       motes,
     };
   }
@@ -1304,6 +1626,220 @@
     ctx.fillRect(x - barWidth / 2 - 1, barY - 1, barWidth + 2, 4 * scale + 2);
     ctx.fillStyle = health > .45 ? "#7dff9f" : health > .2 ? "#ffc86d" : "#ff647c";
     ctx.fillRect(x - barWidth / 2, barY, barWidth * health, 4 * scale);
+    ctx.restore();
+  }
+
+  function drawPit() {
+    if (!state.scene) return;
+    const left = state.scene.pit.left * state.width;
+    const right = state.scene.pit.right * state.width;
+    const top = groundSurface() - 3;
+    const pitGlow = ctx.createLinearGradient(0, top, 0, state.height);
+    pitGlow.addColorStop(0, "rgba(8, 17, 18, .92)");
+    pitGlow.addColorStop(1, "rgba(3, 8, 12, 1)");
+    ctx.fillStyle = pitGlow;
+    ctx.fillRect(left, top, right - left, state.height - top);
+    ctx.strokeStyle = "rgba(125, 255, 159, .25)";
+    ctx.shadowColor = "#7dff9f";
+    ctx.shadowBlur = 7;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(left, top);
+    ctx.lineTo(left + 9, top + 5);
+    ctx.moveTo(right, top);
+    ctx.lineTo(right - 9, top + 5);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawBeam(time) {
+    if (!state.scene) return;
+    const beam = state.scene.beam;
+    const { centerX, centerY, halfLength } = beamMetrics();
+    const glow = ctx.createLinearGradient(centerX - halfLength, centerY, centerX + halfLength, centerY);
+    glow.addColorStop(0, "rgba(102,184,255,.25)");
+    glow.addColorStop(.5, "rgba(198,243,140,.9)");
+    glow.addColorStop(1, "rgba(255,100,124,.25)");
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    ctx.rotate(beam.angle);
+    ctx.fillStyle = "rgba(6, 14, 14, .82)";
+    ctx.beginPath();
+    ctx.moveTo(-halfLength * .7, 7);
+    ctx.lineTo(-halfLength * .61, 43);
+    ctx.lineTo(-halfLength * .39, 43);
+    ctx.lineTo(-halfLength * .3, 7);
+    ctx.moveTo(halfLength * .3, 7);
+    ctx.lineTo(halfLength * .39, 43);
+    ctx.lineTo(halfLength * .61, 43);
+    ctx.lineTo(halfLength * .7, 7);
+    ctx.fill();
+    ctx.fillStyle = "#263b34";
+    ctx.fillRect(-halfLength, -5, halfLength * 2, 10);
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = "#c6f38c";
+    ctx.shadowBlur = 9;
+    ctx.beginPath();
+    ctx.moveTo(-halfLength, -5);
+    ctx.lineTo(halfLength, -5);
+    ctx.stroke();
+    ctx.restore();
+
+    beam.crystals.forEach((crystal) => {
+      if (crystal.lost) {
+        ctx.save();
+        ctx.translate(crystal.fallingX, crystal.fallingY);
+        ctx.rotate(time * 3);
+        ctx.globalAlpha = Math.max(.18, Math.min(1, (crystal.respawnAt - state.elapsed) / .55));
+        drawBalanceCrystalShape(0, 0, 9, "#ff8fc1");
+        ctx.restore();
+        return;
+      }
+      const x = centerX + crystal.offset * halfLength * Math.cos(beam.angle);
+      const y = centerY + crystal.offset * halfLength * Math.sin(beam.angle);
+      ctx.save();
+      ctx.translate(x, y - 10);
+      ctx.rotate(beam.angle);
+      drawBalanceCrystalShape(0, 0, 9, PALETTE[(Math.round((crystal.offset + 1) * 1.5) % 3 + 3) % 3].hex);
+      ctx.restore();
+    });
+  }
+
+  function drawBalanceCrystalShape(x, y, size, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size * .72, y - size * .2);
+    ctx.lineTo(x + size * .45, y + size);
+    ctx.lineTo(x - size * .5, y + size * .65);
+    ctx.lineTo(x - size * .8, y - size * .3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(255,255,255,.72)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x - size * .08, y + size * .18);
+    ctx.lineTo(x + size * .45, y + size);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPredator(predator, time) {
+    const x = predator.x * state.width;
+    const y = predator.y;
+    const proximity = Math.max(0, 1 - Math.abs(state.player.x - x) / (state.width * .32));
+    const reveal = .045 + proximity * .24 + (predator.attackTime > 0 ? .25 : 0);
+    const pulse = .65 + (Math.sin(time * 7 + predator.phase) + 1) * .17;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(predator.direction, 1);
+    ctx.globalAlpha = reveal;
+    ctx.fillStyle = "#07110f";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 18, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(10, -5, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#101c18";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-12, 5);
+    ctx.lineTo(-17, 11 + Math.sin(time * 10 + predator.phase) * 2);
+    ctx.moveTo(4, 6);
+    ctx.lineTo(1, 12 - Math.sin(time * 10 + predator.phase) * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = .8 + pulse * .2;
+    ctx.fillStyle = "#fbff9c";
+    ctx.shadowColor = "#fff37a";
+    ctx.shadowBlur = 9 + pulse * 8;
+    ctx.beginPath();
+    ctx.ellipse(13, -7, 2.4, 1.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(7, -7, 2.4, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (predator.attackTime > 0) {
+      ctx.strokeStyle = "rgba(255, 100, 124, .78)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(7, -2, 17 + pulse * 3, -.8, .8);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCheckpoint(checkpoint, time) {
+    const x = checkpoint.x * state.width;
+    const y = groundSurface() - 4;
+    const glow = .5 + (Math.sin(time * 3 + checkpoint.index) + 1) * .18;
+    ctx.save();
+    ctx.strokeStyle = checkpoint.active ? `rgba(125, 255, 159, ${glow})` : "rgba(194, 215, 187, .35)";
+    ctx.fillStyle = checkpoint.active ? "rgba(125, 255, 159, .55)" : "rgba(130, 151, 129, .35)";
+    ctx.shadowColor = checkpoint.active ? "#7dff9f" : "transparent";
+    ctx.shadowBlur = checkpoint.active ? 13 : 0;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - 23);
+    ctx.lineTo(x + 11, y - 17);
+    ctx.lineTo(x, y - 12);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y - 24, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawExitGate(time) {
+    const gate = state.scene.exitGate;
+    const x = gate.x * state.width;
+    const y = gate.y * state.height;
+    const open = canExitLevel();
+    const pulse = .7 + (Math.sin(time * 4) + 1) * .15;
+    const color = open ? "#7dff9f" : "#b6c1a8";
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = `rgba(9, 24, 18, ${open ? .3 : .78})`;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = open ? 14 * pulse : 3;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-18, 25);
+    ctx.lineTo(-18, -13);
+    ctx.quadraticCurveTo(0, -39, 18, -13);
+    ctx.lineTo(18, 25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-10, 25);
+    ctx.lineTo(-10, -12);
+    ctx.quadraticCurveTo(0, -27, 10, -12);
+    ctx.lineTo(10, 25);
+    ctx.stroke();
+    if (!open) {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-12, -9);
+      ctx.lineTo(12, 12);
+      ctx.moveTo(12, -9);
+      ctx.lineTo(-12, 12);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = color;
+    ctx.font = "7px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(open ? "EXIT OPEN" : "LOCKED", 0, -43);
     ctx.restore();
   }
 

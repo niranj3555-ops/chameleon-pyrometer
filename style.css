@@ -162,7 +162,7 @@ h1 span { color: #89958d; font-weight: 350; }
 }
 
 .hud {
-  min-height: 65px;
+  min-height: 76px;
   padding: 0 25px;
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -180,6 +180,11 @@ h1 span { color: #89958d; font-weight: 350; }
 .pigment-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pigment-red); box-shadow: 0 0 10px currentColor; transition: background-color .24s ease, box-shadow .24s ease; }
 .network-readout { display: flex; align-items: center; gap: 6px; color: #78877c; font: 7px "Consolas", monospace; letter-spacing: .12em; }
 .network-readout b { color: #c5d6c6; font-weight: 500; }
+.progress-readout { color: #94a797; font: 6px "Consolas", monospace; letter-spacing: .08em; text-align: center; }
+.player-health-row { display: flex; justify-content: space-between; gap: 12px; color: #89978d; font: 6px "Consolas", monospace; letter-spacing: .08em; }
+.player-health-row b { color: #dce8d9; font-weight: 500; }
+.player-health-track { width: 64px; height: 3px; overflow: hidden; border-radius: 4px; background: rgba(235,244,227,.15); }
+.player-health-track span { width: 100%; height: 100%; display: block; background: linear-gradient(90deg, #ff647c, #ffd17a, #7dff9f); transition: width .15s ease; }
 
 .canvas-wrap {
   position: relative;
@@ -255,6 +260,7 @@ h1 span { color: #89958d; font-weight: 350; }
 .game-message .eyebrow { justify-content: center; margin-bottom: 12px; }
 .game-message h2 { font-size: clamp(34px, 5vw, 48px); }
 .replay-button { margin-top: 20px; }
+.next-level-button { margin-top: 10px; }
 
 .interaction-prompt, .game-feedback {
   position: absolute;
@@ -382,6 +388,7 @@ h1 span { color: #89958d; font-weight: 350; }
   .heading-aside { font-size: 9px; }
   .canvas-wrap { height: min(112vw, 440px); min-height: 300px; }
   .hud { min-height: 59px; padding: 0 15px; }
+  .hud { min-height: 72px; }
   .game-footer { padding: 0 14px; }
   .footer-instruction { font-size: 6px; }
   .streak-readout { font-size: 7px; }
@@ -765,6 +772,8 @@ h1 span { color: #89958d; font-weight: 350; }
 }
 
 .level-card:hover, .level-card.selected { transform: translateY(-3px); border-color: rgba(198, 243, 140, .65); background: rgba(34, 66, 37, .65); box-shadow: 0 0 24px rgba(168, 235, 132, .13); }
+.level-card:disabled { cursor: not-allowed; opacity: .48; filter: saturate(.55); }
+.level-card:disabled:hover { transform: none; border-color: rgba(225, 238, 216, .15); background: rgba(13, 30, 21, .5); box-shadow: none; }
 .level-number { color: #c6f38c; font: 9px "Consolas", monospace; letter-spacing: .12em; }
 .level-name { margin-top: 12px; font-size: 13px; font-weight: 600; }
 .level-detail { margin-top: 6px; color: rgba(209, 228, 198, .58); font: 7px "Consolas", monospace; letter-spacing: .08em; }

@@ -60,11 +60,11 @@
             <button class="level-card selected" type="button" data-level="1">
               <span class="level-number">01</span><span class="level-name">Sunlit Canopy</span><span class="level-detail">60 SEC <i>·</i> EASY DOES IT</span><span class="level-play">PLAY ↗</span>
             </button>
-            <button class="level-card" type="button" data-level="2">
-              <span class="level-number">02</span><span class="level-name">Mossy Hollow</span><span class="level-detail">45 SEC <i>·</i> QUICKER GLOW</span><span class="level-play">PLAY ↗</span>
+            <button class="level-card" type="button" data-level="2" disabled>
+              <span class="level-number">02</span><span class="level-name">Mossy Hollow</span><span class="level-detail">45 SEC <i>·</i> QUICKER GLOW</span><span class="level-play">LOCKED</span>
             </button>
-            <button class="level-card" type="button" data-level="3">
-              <span class="level-number">03</span><span class="level-name">Moonflower Wilds</span><span class="level-detail">30 SEC <i>·</i> FULL BLOOM</span><span class="level-play">PLAY ↗</span>
+            <button class="level-card" type="button" data-level="3" disabled>
+              <span class="level-number">03</span><span class="level-name">Moonflower Wilds</span><span class="level-detail">30 SEC <i>·</i> FULL BLOOM</span><span class="level-play">LOCKED</span>
             </button>
           </div>
           <button class="menu-button menu-button-primary level-launch" type="button" data-action="launch-selected">
@@ -79,9 +79,10 @@
           <p class="panel-copy">A tiny creature. A big colorful jungle. You know what to do.</p>
           <div class="guide-list">
             <div class="guide-row"><span class="guide-icon">⌖</span><span><b>Wander</b><small>Move left and right through the clearing.</small></span><kbd>A / D</kbd></div>
-            <div class="guide-row"><span class="guide-icon">↟</span><span><b>Hop and tune kilns</b><small>Jump with Space. Beside a kiln, hold W to heat or S to cool; keep its core at 45–68°C.</small></span><kbd>SPACE / W S</kbd></div>
+            <div class="guide-row"><span class="guide-icon">↟</span><span><b>Hop and balance</b><small>Jump with Space; cross the tilting beam carefully and don't fall into the gap.</small></span><kbd>SPACE</kbd></div>
+            <div class="guide-row"><span class="guide-icon">♨</span><span><b>Tune kilns and evade</b><small>Hold W/S beside a kiln to keep 45–68°C. Camouflaged predators chase when close.</small></span><kbd>W / S</kbd></div>
             <div class="guide-row"><span class="guide-icon guide-colors">●</span><span><b>Shift your pigment</b><small>Match your color to the glowing orbs before you collect them.</small></span><kbd>E / 1–3</kbd></div>
-            <div class="guide-row"><span class="guide-icon">✧</span><span><b>Wake the vine circuits</b><small>Stand close and press F. Every vine only responds to its own color.</small></span><kbd>F</kbd></div>
+            <div class="guide-row"><span class="guide-icon">✧</span><span><b>Wake the networks</b><small>Match the network's color and press F; reach the glowing exit to finish.</small></span><kbd>F</kbd></div>
             <div class="guide-row"><span class="guide-icon">✳</span><span><b>Keep a streak</b><small>Matching colors in a row earns bonus points. Wrong shades cost a little.</small></span><kbd>+ POINTS</kbd></div>
           </div>
           <button class="menu-back" type="button" data-menu-target="home"><span>←</span> MAIN MENU</button>
@@ -141,6 +142,8 @@
             <div class="hud-stat">
               <span class="hud-label">SCORE</span>
               <span class="hud-value" id="score-value">000</span>
+              <div class="player-health-row"><span>HEALTH</span><b id="health-value">100</b></div>
+              <div class="player-health-track" role="meter" aria-label="Player health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span id="player-health-fill"></span></div>
             </div>
             <div class="hud-center">
               <span class="hud-label">YOUR PIGMENT</span>
@@ -149,6 +152,7 @@
                 <span class="hud-value hud-color-name" id="pigment-name">RED</span>
               </div>
               <div class="network-readout"><span>NETWORKS</span><b id="network-count">0/3</b></div>
+              <div class="progress-readout" id="objective-readout" aria-live="polite">ACTIVATE NETWORK · REACH EXIT</div>
             </div>
             <div class="hud-stat hud-stat-right">
               <span class="hud-label">TIME</span>
@@ -179,6 +183,9 @@
               <p id="message-copy">Your color is looking good.</p>
               <button class="start-button replay-button" id="replay-button" type="button">
                 <span>Run it again</span><span aria-hidden="true">↗</span>
+              </button>
+              <button class="start-button next-level-button" id="next-level-button" type="button" hidden>
+                <span>Next level</span><span aria-hidden="true">↗</span>
               </button>
               <button class="menu-back game-menu-back" id="game-menu-back" type="button">← MAIN MENU</button>
             </div>
